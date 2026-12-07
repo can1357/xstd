@@ -59,13 +59,18 @@ if(XSTD_BUILD_CHECKS)
     target_compile_options(xstd_include_all PRIVATE -march=haswell)
   endif()
 
-  # The hash paths are the one place where a second implementation of the same
-  # algorithm exists, so they get a differential test rather than just a vector.
+  # Each tests/<name>_test.cpp is a self-contained program; most are differential
+  # (accelerated path against a scalar reference) rather than bare vectors.
   enable_testing()
-  add_executable(xstd_hash_test tests/hash_test.cpp)
-  target_link_libraries(xstd_hash_test PRIVATE xstd::xstd)
-  if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU" AND CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64")
-    target_compile_options(xstd_hash_test PRIVATE -march=haswell)
-  endif()
-  add_test(NAME hash COMMAND xstd_hash_test)
+  file(GLOB xstd_tests RELATIVE ${CMAKE_CURRENT_SOURCE_DIR}/tests
+       ${CMAKE_CURRENT_SOURCE_DIR}/tests/*_test.cpp)
+  foreach(test_source IN LISTS xstd_tests)
+    string(REGEX REPLACE "_test\\.cpp$" "" test_name ${test_source})
+    add_executable(xstd_${test_name}_test tests/${test_source})
+    target_link_libraries(xstd_${test_name}_test PRIVATE xstd::xstd)
+    if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU" AND CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64")
+      target_compile_options(xstd_${test_name}_test PRIVATE -march=haswell)
+    endif()
+    add_test(NAME ${test_name} COMMAND xstd_${test_name}_test)
+  endforeach()
 endif()
