@@ -1,5 +1,5 @@
 # xstd house style: tabs, attached braces, spaces inside parentheses.
-# Requires clang-format >= 19 (BreakTemplateDeclarations: Leave, KeepEmptyLines); tested with 22.
+# Requires clang-format >= 19 (BreakTemplateDeclarations: Leave, KeepEmptyLines); CI pins 23.1.5.
 Language: Cpp
 Standard: c++20
 BasedOnStyle: Google

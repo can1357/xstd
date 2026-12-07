@@ -9,7 +9,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: pipx install clang-format
+      - run: pipx install clang-format==23.1.5
       - name: clang-format check
         run: git ls-files 'includes/**/*.hpp' 'includes/**/*.h' | xargs clang-format --dry-run -Werror
 

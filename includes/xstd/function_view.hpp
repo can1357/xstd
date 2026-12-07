@@ -42,14 +42,14 @@ namespace xstd {
 				//
 				else {
 					obj.object = ( void* ) &functor;
-					fn = []( context obj, Args... args ) -> Ret { return ( *( Fn* ) obj.object )( std::forward<Args&&>( args )... ); };
+					fn         = []( context obj, Args... args ) -> Ret { return ( *( Fn* ) obj.object )( std::forward<Args&&>( args )... ); };
 				}
 			}
 			// Function pointer?
 			//
 			else {
 				obj.function = reinterpret_cast<void ( * )()>( functor );
-				fn = []( context obj, Args... args ) -> Ret { return reinterpret_cast<Fn>( obj.function )( std::forward<Args&&>( args )... ); };
+				fn           = []( context obj, Args... args ) -> Ret { return reinterpret_cast<Fn>( obj.function )( std::forward<Args&&>( args )... ); };
 			}
 		}
 

@@ -55,9 +55,9 @@
 #endif
 #ifdef XSTD_CON_ERROR_REDIRECT
 	#if XSTD_CON_ERROR_NOMSG
-extern "C" void XSTD_CON_ERROR_REDIRECT [[noreturn]] ();
+extern "C" void XSTD_CON_ERROR_REDIRECT [[noreturn]]();
 	#else
-extern "C" void XSTD_CON_ERROR_REDIRECT [[noreturn]] ( const char* );
+extern "C" void XSTD_CON_ERROR_REDIRECT [[noreturn]]( const char* );
 	#endif
 #endif
 
@@ -364,25 +364,25 @@ namespace xstd {
 #ifdef XSTD_CON_ERROR_REDIRECT
 	#if XSTD_CON_ERROR_NOMSG
 	template<typename... Tx>
-	FORCE_INLINE inline void error [[noreturn]] ( const char*, Tx&&... ) {
+	FORCE_INLINE inline void error [[noreturn]]( const char*, Tx&&... ) {
 		XSTD_CON_ERROR_REDIRECT();
 		unreachable();
 	}
 	#else
 	template<typename... Tx>
-	COLD NO_INLINE inline void error [[noreturn]] ( const char* fmt_str, Tx&&... ps ) {
+	COLD NO_INLINE inline void error [[noreturn]]( const char* fmt_str, Tx&&... ps ) {
 		std::string buffer = fmt::str( fmt_str, std::forward<Tx>( ps )... );
 		XSTD_CON_ERROR_REDIRECT( buffer.c_str() );
 		unreachable();
 	}
-	FORCE_INLINE inline void error [[noreturn]] ( const char* msg ) {
+	FORCE_INLINE inline void error [[noreturn]]( const char* msg ) {
 		XSTD_CON_ERROR_REDIRECT( msg );
 		unreachable();
 	}
 	#endif
 #else
 	template<typename... Tx>
-	COLD NO_INLINE inline void error [[noreturn]] ( const char* fmt_str, Tx&&... ps ) {
+	COLD NO_INLINE inline void error [[noreturn]]( const char* fmt_str, Tx&&... ps ) {
 		// If there is an active hook, call into it, else add formatting and print.
 		//
 	#if XSTD_CON_ERROR_NOMSG

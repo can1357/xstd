@@ -373,7 +373,7 @@ namespace xstd {
 	#define unreachable()     __assume( 0 )
 	#define unreachable_opt() unreachable()
 	#define debugbreak()      __debugbreak()
-FORCE_INLINE static void fastfail [[noreturn]] ( int status ) {
+FORCE_INLINE static void fastfail [[noreturn]]( int status ) {
 	__fastfail( status );
 	unreachable();
 }
@@ -418,15 +418,15 @@ FORCE_INLINE static void __trap() { fastfail( -1 ); }
 
 	#if !defined( __CUDACC__ )
 FORCE_INLINE static void __trap() {
-	#if __has_builtin( __builtin_trap )
+		#if __has_builtin( __builtin_trap )
 	__builtin_trap();
-	#else
+		#else
 	debugbreak();
-	#endif
+		#endif
 }
 	#endif
 
-FORCE_INLINE static void fastfail [[noreturn]] ( int status ) {
+FORCE_INLINE static void fastfail [[noreturn]]( int status ) {
 	#if AMD64_TARGET
 	asm volatile( "int $0x29" ::"c"( status ) );
 	#elif __has_builtin( __builtin_trap )

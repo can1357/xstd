@@ -31,7 +31,7 @@ namespace xstd {
 	// A helper to throw formatted error messages.
 	//
 	template<typename... params>
-	FORCE_INLINE inline void throw_fmt [[noreturn]] ( const char* fmt_str, params&&... ps ) {
+	FORCE_INLINE inline void throw_fmt [[noreturn]]( const char* fmt_str, params&&... ps ) {
 		// Format error message.
 		//
 #if XSTD_NO_EXCEPTIONS
