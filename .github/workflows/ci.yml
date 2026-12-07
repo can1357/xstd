@@ -29,6 +29,23 @@ jobs:
       - name: compile CUDA headers
         run: cmake --build build --target xstd_cuda_checks
 
+  reflection:
+    name: linux-x64-gcc16-reflection
+    runs-on: ubuntu-24.04
+    container: gcc:16
+    steps:
+      - uses: actions/checkout@v4
+      - name: install cmake
+        run: apt-get update && apt-get install -y --no-install-recommends cmake
+      - name: configure
+        run: >-
+          cmake -B build -DXSTD_BUILD_CHECKS=ON -DCMAKE_CXX_STANDARD=26
+          -DCMAKE_CXX_EXTENSIONS=OFF -DCMAKE_CXX_FLAGS=-freflection
+      - name: build
+        run: cmake --build build
+      - name: test
+        run: ctest --test-dir build --output-on-failure
+
   compile:
     strategy:
       fail-fast: false

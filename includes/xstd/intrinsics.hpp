@@ -222,6 +222,16 @@ inline static constexpr bool has_ms_extensions() { return HAS_MS_EXTENSIONS; }
 #endif
 inline static constexpr bool cxx_has_rtti() { return HAS_RTTI; }
 
+// Determine C++26 static reflection support (P2996),
+// e.g. GCC 16+ with -std=c++26 -freflection. Enum and type names use it over signature parsing.
+//
+#if defined( __cpp_impl_reflection ) && __has_include( <meta> )
+	#include <meta>
+	#define HAS_REFLECTION 1
+#else
+	#define HAS_REFLECTION 0
+#endif
+
 // Clang and GCC define __EXCEPTIONS exactly while exceptions are enabled; MSVC
 // defines _CPPUNWIND the same way, and its STL defines _HAS_EXCEPTIONS. An
 // absent macro therefore means disabled, not "unknown".

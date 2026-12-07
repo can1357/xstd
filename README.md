@@ -13,7 +13,7 @@ add_subdirectory(xstd)               # or FetchContent
 target_link_libraries(app PRIVATE xstd::xstd)
 ```
 
-Requires a C++20 compiler. Optional CPU instructions follow the compiler's target features or are checked at runtime. On Linux, link `-latomic` when using wide atomics without the CMake target. `xstd/gzip.hpp` and `xstd/zstd.hpp` additionally require zlib and libzstd.
+Requires a C++20 compiler. With C++26 reflection (GCC 16+ with `-std=c++26 -freflection`), enum and type names come from `<meta>` instead of parsing compiler signatures, so every enumerator resolves regardless of its value. Optional CPU instructions follow the compiler's target features or are checked at runtime. On Linux, link `-latomic` when using wide atomics without the CMake target. `xstd/gzip.hpp` and `xstd/zstd.hpp` additionally require zlib and libzstd.
 
 ## Development
 

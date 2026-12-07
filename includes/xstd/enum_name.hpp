@@ -1,4 +1,6 @@
 #pragma once
+#include <algorithm>
+#include <array>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -11,17 +13,51 @@ namespace xstd {
 	//
 	template<typename T, typename = void> requires Enum<T>
 	struct enum_name {
-#ifdef __INTELLISENSE__
-		static constexpr int64_t iteration_limit = 1;
-#else
-		static constexpr int64_t iteration_limit = 256;
-#endif
-
 		// Type characteristics.
 		//
 		using value_type                = std::underlying_type_t<T>;
 		static constexpr bool is_signed = Signed<value_type>;
 		using ex_value_type             = std::conditional_t<Signed<value_type>, int64_t, uint64_t>;
+
+#if HAS_REFLECTION
+		struct entry {
+			value_type value;
+			std::string_view name;
+		};
+
+		// Enumerators by ascending value; aliases stay in declaration order. Opaque enums have none.
+		//
+		static constexpr auto entries = []() consteval {
+			constexpr auto list                   = std::define_static_array( std::meta::is_enumerable_type( ^^T ) ? std::meta::enumerators_of( ^^T ) : std::vector<std::meta::info>{} );
+			std::array<entry, list.size()> result = {};
+			for ( size_t i = 0; i != list.size(); i++ )
+				result[ i ] = { value_type( std::meta::extract<T>( list[ i ] ) ), std::meta::identifier_of( list[ i ] ) };
+			std::ranges::stable_sort( result, {}, &entry::value );
+			return result;
+		}();
+
+		// Set when values are distinct and consecutive, so lookups index directly.
+		//
+		static constexpr bool contiguous = !entries.empty() && std::ranges::adjacent_find( entries, []( const entry& a, const entry& b ) { return a.value == b.value || a.value != b.value - 1; } ) == entries.end();
+
+		// Names the first declared enumerator equal to v.
+		//
+		static constexpr std::string_view try_resolve( T v ) {
+			if constexpr ( contiguous ) {
+				// Unsigned distance: values below the first enumerator wrap past the end.
+				uint64_t index = uint64_t( ex_value_type( v ) ) - uint64_t( ex_value_type( entries.front().value ) );
+				return index < entries.size() ? entries[ index ].name : std::string_view{};
+			} else {
+				auto it = std::ranges::lower_bound( entries, value_type( v ), {}, &entry::value );
+				return it != entries.end() && it->value == value_type( v ) ? it->name : std::string_view{};
+			}
+		}
+#else
+	#ifdef __INTELLISENSE__
+		static constexpr int64_t iteration_limit = 1;
+	#else
+		static constexpr int64_t iteration_limit = 256;
+	#endif
 
 		// Generates the name for the given enum.
 		//
@@ -39,7 +75,7 @@ namespace xstd {
 		static constexpr int64_t min_value                                           = Signed<value_type> ? ( generate<T( -2 )>().empty() ? -1 : -127 ) : 0;
 		static constexpr std::array<std::string_view, iteration_limit> linear_series = make_constant_series<iteration_limit>( []<auto V>( const_tag<V> ) { return generate<T( V + min_value )>(); } );
 
-		// String conversion.
+		// Names v if it lies in [min_value, min_value + iteration_limit).
 		//
 		static constexpr std::string_view try_resolve( T v ) {
 			int64_t index = ( value_type( v ) - min_value );
@@ -48,6 +84,10 @@ namespace xstd {
 			else
 				return {};
 		}
+#endif
+
+		// Falls back to the numeric value when v has no name.
+		//
 		static std::string resolve( T v ) {
 			auto sv = try_resolve( v );
 			if ( sv.empty() )

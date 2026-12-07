@@ -87,16 +87,28 @@ namespace xstd {
 	// Type/value namers.
 	//
 	namespace impl {
+#if HAS_REFLECTION
+		// Names a reflected entity; display_string_of yields a NUL-terminated string with static storage.
+		//
+		template<std::meta::info R>
+		struct namer {
+			static constexpr std::string_view name = std::meta::display_string_of( R );
+			inline _CONSTEVAL operator std::string_view() const { return name; }
+			inline _CONSTEVAL operator const char*() const { return name.data(); }
+		};
+		template<typename T> using type_namer = namer<^^T>;
+		template<auto V> using value_namer    = namer<std::meta::reflect_constant( V )>;
+#else
 		template<typename T>
 		struct type_namer {
 			template<typename __id__ = T>
 			static _CONSTEVAL std::string_view _fid_() {
 				auto [ sig, begin, delta, end ] = std::tuple{
-#if GNU_COMPILER
+	#if GNU_COMPILER
 					std::string_view{ __PRETTY_FUNCTION__ }, std::string_view{ "__id__" }, +3, "];"
-#else
+	#else
 					std::string_view{ __FUNCSIG__ }, std::string_view{ "_fid_" }, +1, ">"
-#endif
+	#endif
 				};
 
 				// Find the beginning of the name.
@@ -132,11 +144,11 @@ namespace xstd {
 			template<auto __id__ = V>
 			static _CONSTEVAL std::string_view _fid_() {
 				auto [ sig, begin, delta, end ] = std::tuple{
-#if GNU_COMPILER
+	#if GNU_COMPILER
 					std::string_view{ __PRETTY_FUNCTION__ }, std::string_view{ "__id__" }, +3, "];"
-#else
+	#else
 					std::string_view{ __FUNCSIG__ }, std::string_view{ "_fid_" }, +1, ">"
-#endif
+	#endif
 				};
 
 				// Find the beginning of the name.
@@ -167,6 +179,7 @@ namespace xstd {
 			inline _CONSTEVAL operator std::string_view() const { return { &name[ 0 ], &name[ name.size() - 1 ] }; }
 			inline _CONSTEVAL operator const char*() const { return &name[ 0 ]; }
 		};
+#endif
 
 		static _CONSTEVAL size_t ctti_hash( const char* sig ) {
 			size_t tmp = 0xdb88df354763d75f;
