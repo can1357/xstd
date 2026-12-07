@@ -411,7 +411,7 @@ namespace std {
 			owns   = o.owns;
 			prev   = o.prev;
 			o.pmtx = nullptr;
-			o.owns = nullptr;
+			o.owns = false;
 			return *this;
 		}
 
@@ -480,7 +480,7 @@ namespace std {
 			owns   = o.owns;
 			prev   = o.prev;
 			o.pmtx = nullptr;
-			o.owns = nullptr;
+			o.owns = false;
 			return *this;
 		}
 
@@ -527,7 +527,7 @@ namespace std {
 			dassert( this->prev <= Mutex::task_priority );
 			mtx.lock( prev );
 		}
-		lock_guard( Mutex& _Mtx, task_priority_t tpr, adopt_lock_t ) noexcept : mtx( mtx ), prev( tpr ) {}
+		lock_guard( Mutex& _Mtx, task_priority_t tpr, adopt_lock_t ) noexcept : mtx( _Mtx ), prev( tpr ) {}
 		~lock_guard() noexcept { mtx.unlock( prev ); }
 
 		task_priority_t priority() const noexcept { return prev; }
