@@ -675,31 +675,27 @@ FORCE_INLINE static constexpr uint64_t umul128( uint64_t x, uint64_t y, uint64_t
 		*hi              = b11 + mid1_hi + mid2_hi;
 		return ( ( uint64_t ) mid2_lo << 32 ) + b00_lo;
 	}
+	#if ARM64_TARGET
+	*hi = __umulh( x, y );
+	return x * y;
+	#else
 	return _umul128( x, y, hi );
+	#endif
 }
 FORCE_INLINE static constexpr int64_t mul128( int64_t x, int64_t y, int64_t* hi ) {
 	if ( std::is_constant_evaluated() ) {
-		if ( x == -1 ) {
-			y   = -y;
-			*hi = y < 0 ? -1 : 0;
-			return y;
-		} else if ( y == -1 ) {
-			x   = -x;
-			*hi = x < 0 ? -1 : 0;
-			return x;
-		} else {
-			uint64_t ahi;
-			uint64_t alo = umul128( x < 0 ? -x : x, y < 0 ? -y : y, &ahi );
-			if ( ( x < 0 ) == ( y < 0 ) ) {
-				*hi = int64_t( ahi );
-				return int64_t( alo );
-			} else {
-				*hi = int64_t( ~ahi );
-				return -int64_t( alo );
-			}
-		}
+		uint64_t high;
+		uint64_t lo = umul128( uint64_t( x ), uint64_t( y ), &high );
+		// Subtract the sign extensions from the upper half of the unsigned product.
+		*hi = int64_t( high - ( x < 0 ? uint64_t( y ) : 0 ) - ( y < 0 ? uint64_t( x ) : 0 ) );
+		return int64_t( lo );
 	}
+	#if ARM64_TARGET
+	*hi = __mulh( x, y );
+	return int64_t( uint64_t( x ) * uint64_t( y ) );
+	#else
 	return _mul128( x, y, hi );
+	#endif
 }
 FORCE_INLINE static constexpr int64_t mulh( int64_t x, int64_t y ) {
 	if ( std::is_constant_evaluated() ) {
@@ -717,8 +713,48 @@ FORCE_INLINE static constexpr uint64_t umulh( uint64_t x, uint64_t y ) {
 	}
 	return __umulh( x, y );
 }
+	#if AMD64_TARGET
 FORCE_INLINE static uint64_t udiv128( uint64_t dividend_hi, uint64_t dividend_lo, uint64_t divisor, uint64_t* rem ) { return _udiv128( dividend_hi, dividend_lo, divisor, rem ); }
 FORCE_INLINE static int64_t div128( int64_t dividend_hi, int64_t dividend_lo, int64_t divisor, int64_t* rem ) { return _div128( dividend_hi, dividend_lo, divisor, rem ); }
+	#else
+// The divisor must be nonzero and the quotient must fit in 64 bits.
+FORCE_INLINE static uint64_t udiv128( uint64_t dividend_hi, uint64_t dividend_lo, uint64_t divisor, uint64_t* rem ) {
+	if ( dividend_hi == 0 ) {
+		*rem = dividend_lo % divisor;
+		return dividend_lo / divisor;
+	}
+
+	uint64_t quotient = 0;
+	for ( int bit = 63; bit >= 0; --bit ) {
+		const bool carry = dividend_hi >> 63;
+		dividend_hi      = ( dividend_hi << 1 ) | ( ( dividend_lo >> bit ) & 1 );
+		if ( carry || dividend_hi >= divisor ) {
+			dividend_hi -= divisor;
+			quotient |= uint64_t( 1 ) << bit;
+		}
+	}
+	*rem = dividend_hi;
+	return quotient;
+}
+FORCE_INLINE static int64_t div128( int64_t dividend_hi, int64_t dividend_lo, int64_t divisor, int64_t* rem ) {
+	uint64_t hi         = uint64_t( dividend_hi );
+	uint64_t lo         = uint64_t( dividend_lo );
+	uint64_t mag        = uint64_t( divisor );
+	const bool negative = dividend_hi < 0;
+
+	if ( negative ) {
+		lo = -lo;
+		hi = ~hi + ( lo == 0 );
+	}
+	if ( divisor < 0 )
+		mag = -mag;
+
+	uint64_t remainder;
+	uint64_t quotient = udiv128( hi, lo, mag, &remainder );
+	*rem              = int64_t( negative ? -remainder : remainder );
+	return int64_t( negative != ( divisor < 0 ) ? -quotient : quotient );
+}
+	#endif
 #endif
 
 // Checked integer operations.
