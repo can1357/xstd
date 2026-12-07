@@ -15,7 +15,14 @@
 	#define XSTD_HW_BITSCAN ( __has_builtin( __builtin_ctz ) || MS_COMPILER )
 #endif
 #ifndef XSTD_HW_PDEP_PEXT
-	#define XSTD_HW_PDEP_PEXT ( AMD64_TARGET && ( GNU_COMPILER || MS_COMPILER ) )
+	#if AMD64_TARGET && ( defined( __BMI2__ ) || ( MS_COMPILER && defined( __AVX2__ ) ) )
+		#define XSTD_HW_PDEP_PEXT 1
+	#else
+		#define XSTD_HW_PDEP_PEXT 0
+	#endif
+#endif
+#if XSTD_HW_PDEP_PEXT && MS_COMPILER
+	#include <immintrin.h>
 #endif
 
 using bitcnt_t = int;
@@ -39,7 +46,7 @@ namespace xstd {
 		// Optimized using intrinsics if not const evaluated.
 		//
 		if ( !std::is_constant_evaluated() ) {
-#if MS_COMPILER && AMD64_TARGET
+#if MS_COMPILER && AMD64_TARGET && ( defined( __SSE4_2__ ) || defined( __AVX__ ) )
 			if constexpr ( sizeof( T ) <= 4 )
 				return ( bitcnt_t ) __popcnt( v );
 			else

@@ -436,10 +436,14 @@ namespace xstd {
 			if ( !std::is_constant_evaluated() ) {
 #if AMD64_TARGET
 	#if MS_COMPILER
+		#if defined( __SSE4_2__ ) || defined( __AVX__ )
 				if constexpr ( ByteLength == 16 )
 					return ( bool ) _mm_testz_si128( bit_cast<__m128i>( vec_bytes._nat ), bit_cast<__m128i>( vec_bytes._nat ) );
-				else if constexpr ( ByteLength == 32 )
+		#endif
+		#if defined( __AVX__ )
+				if constexpr ( ByteLength == 32 )
 					return ( bool ) _mm256_testz_si256( bit_cast<__m256i>( vec_bytes._nat ), bit_cast<__m256i>( vec_bytes._nat ) );
+		#endif
 	#else
 		#if __has_ia32_vector_builtin( __builtin_ia32_ptestz128 )
 				if constexpr ( ByteLength == 16 )
@@ -542,8 +546,10 @@ namespace xstd {
 	#if MS_COMPILER
 					if constexpr ( ByteLength == 16 )
 						return ( uint32_t ) _mm_movemask_epi8( bit_cast<__m128i>( byte_vec._nat ) );
-					else if constexpr ( ByteLength == 32 )
+		#if defined( __AVX2__ )
+					if constexpr ( ByteLength == 32 )
 						return ( uint32_t ) _mm256_movemask_epi8( bit_cast<__m256i>( byte_vec._nat ) );
+		#endif
 	#else
 		#if __has_ia32_vector_builtin( __builtin_ia32_pmovmskb128 )
 					if constexpr ( ByteLength == 16 )
@@ -599,8 +605,10 @@ namespace xstd {
 	#if MS_COMPILER
 					if constexpr ( ByteLength == 16 )
 						return ( uint32_t ) _mm_movemask_ps( bit_cast<__m128>( _nat ) );
-					else if constexpr ( ByteLength == 32 )
+		#if defined( __AVX__ )
+					if constexpr ( ByteLength == 32 )
 						return ( uint32_t ) _mm256_movemask_ps( bit_cast<__m256>( _nat ) );
+		#endif
 	#else
 		#if __has_ia32_vector_builtin( __builtin_ia32_movmskps )
 					if constexpr ( ByteLength == 16 )
@@ -626,8 +634,10 @@ namespace xstd {
 	#if MS_COMPILER
 					if constexpr ( ByteLength == 16 )
 						return ( uint32_t ) _mm_movemask_pd( bit_cast<__m128d>( _nat ) );
-					else if constexpr ( ByteLength == 32 )
+		#if defined( __AVX__ )
+					if constexpr ( ByteLength == 32 )
 						return ( uint32_t ) _mm256_movemask_pd( bit_cast<__m256d>( _nat ) );
+		#endif
 	#else
 		#if __has_ia32_vector_builtin( __builtin_ia32_movmskpd )
 					if constexpr ( ByteLength == 16 )

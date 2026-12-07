@@ -999,11 +999,11 @@ namespace xstd {
 		if constexpr ( sizeof( result ) <= 8 ) {
 			return result == 0;
 		} else {
-#if AMD64_TARGET && __has_builtin( __builtin_ia32_ptestz128 )
+#if AMD64_TARGET && defined( __SSE4_1__ ) && __has_builtin( __builtin_ia32_ptestz128 )
 			if constexpr ( sizeof( result ) == 16 )
 				return ( bool ) __builtin_ia32_ptestz128( result, result );
 #endif
-#if AMD64_TARGET && __has_builtin( __builtin_ia32_ptestz256 )
+#if AMD64_TARGET && defined( __AVX__ ) && __has_builtin( __builtin_ia32_ptestz256 )
 			if constexpr ( sizeof( result ) == 32 )
 				return ( bool ) __builtin_ia32_ptestz256( result, result );
 #endif

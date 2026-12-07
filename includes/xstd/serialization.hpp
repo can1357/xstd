@@ -99,7 +99,7 @@ namespace xstd {
 		}
 #endif
 
-		size_t idx = 0;
+		uint64_t idx = 0;
 		for ( size_t i = 0; i != 8; i++ ) {
 			uint64_t seg = e1 >> ( i * 8 );
 			idx |= ( seg & 0x7F ) << ( i * 7 );
@@ -124,10 +124,10 @@ namespace xstd {
 
 #if XSTD_HW_PDEP_PEXT
 		if ( !std::is_constant_evaluated() ) {
-			uint64_t e1              = bit_pdep<uint64_t>( value, 0x7f7f7f7f7f7f7f7f );
-			uint32_t e2              = bit_pdep<uint32_t>( value >> ( 7 * 8 ), 0x7f7f );
-			*( uint64_t* ) &out[ 0 ] = e1;
-			*( uint16_t* ) &out[ 8 ] = e2;
+			uint64_t e1 = bit_pdep<uint64_t>( value, 0x7f7f7f7f7f7f7f7f );
+			uint32_t e2 = bit_pdep<uint32_t>( value >> ( 7 * 8 ), 0x7f7f );
+			store_misaligned( out, e1 );
+			store_misaligned( out + 8, uint16_t( e2 ) );
 			out[ w - 1 ] |= 0x80;
 			return w;
 		}

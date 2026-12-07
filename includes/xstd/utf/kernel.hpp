@@ -65,17 +65,13 @@ namespace xstd::impl::utf::kernel {
 #endif
 	}
 
-#if AMD64_TARGET
-	FORCE_INLINE inline u8x16 lookup_ssse3( u8x16 table, u8x16 indexes ) { return u8x16( std::in_place, bit_cast<u8x16::native_type>( _mm_shuffle_epi8( bit_cast<__m128i>( table._nat ), bit_cast<__m128i>( indexes._nat ) ) ) ); }
-#endif
-
 	// Lane i is table[indexes[i]] for indexes below 16; 0xff zero-fills.
 	//
 	FORCE_INLINE inline u8x16 lookup_u8x16( u8x16 table, u8x16 indexes ) {
 #if ARM64_TARGET
 		return u8x16( std::in_place, bit_cast<u8x16::native_type>( vqtbl1q_u8( bit_cast<uint8x16_t>( table._nat ), bit_cast<uint8x16_t>( indexes._nat ) ) ) );
-#elif AMD64_TARGET
-		return lookup_ssse3( table, indexes );
+#elif AMD64_TARGET && ( defined( __SSSE3__ ) || ( MS_COMPILER && ( defined( __SSE4_2__ ) || defined( __AVX__ ) ) ) )
+		return u8x16( std::in_place, bit_cast<u8x16::native_type>( _mm_shuffle_epi8( bit_cast<__m128i>( table._nat ), bit_cast<__m128i>( indexes._nat ) ) ) );
 #else
 		u8x16 out{};
 		for ( size_t i = 0; i != 16; ++i )

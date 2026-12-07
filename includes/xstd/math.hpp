@@ -18,7 +18,7 @@
 	#define XSTD_MATH_FP64 0
 #endif
 #ifndef XSTD_MATH_USE_X86INTRIN
-	#if AMD64_TARGET && CLANG_COMPILER
+	#if AMD64_TARGET && CLANG_COMPILER && defined( __AVX2__ ) && defined( __FMA__ )
 		#define XSTD_MATH_USE_X86INTRIN 1
 	#else
 		#define XSTD_MATH_USE_X86INTRIN 0
@@ -26,8 +26,6 @@
 #endif
 #if XSTD_MATH_USE_X86INTRIN
 	#include <immintrin.h>
-	#include <fmaintrin.h>
-	#include <smmintrin.h>
 #endif
 
 // Defines useful math primitives.
@@ -58,7 +56,7 @@ namespace xstd::math {
 			_mm256_storeu_ps( &result[ 2 ][ 0 ], v23 );
 			return result;
 		}
-		FORCE_INLINE static void tranpose_inplace_f32( __m256& v01, __m256& v23 ) {
+		FORCE_INLINE static void transpose_inplace_f32( __m256& v01, __m256& v23 ) {
 			__v8si mask{ 0, 4, 2, 6, 1, 5, 3, 7 };
 			__m256 q01 = _mm256_permutevar8x32_ps( v01, ( __m256i ) mask );
 			__m256 q23 = _mm256_permutevar8x32_ps( v23, ( __m256i ) mask );
@@ -922,7 +920,7 @@ namespace xstd::math {
 					impl::load_matrix_f32( m, v01, v23 );
 					impl::load_matrix_f32( other.m, q01, q23 );
 	#if __XSTD_USE_DP || !XSTD_VECTOR_EXT
-					impl::tranpose_inplace_f32( q01, q23 );
+					impl::transpose_inplace_f32( q01, q23 );
 					__m256 vxx = _mm256_permute2f128_ps( q01, q01, 0b0000'0000 );
 					__m256 vyy = _mm256_permute2f128_ps( q01, q01, 0b0001'0001 );
 					__m256 vzz = _mm256_permute2f128_ps( q23, q23, 0b0000'0000 );
@@ -936,7 +934,7 @@ namespace xstd::math {
 					r23        = _mm256_or_ps( r23, _mm256_dp_ps( v23, vzz, 0b11110100 ) );
 					r01        = _mm256_or_ps( r01, _mm256_dp_ps( v01, vww, 0b11111000 ) );
 					r23        = _mm256_or_ps( r23, _mm256_dp_ps( v23, vww, 0b11111000 ) );
-					return impl::store_matrix<mat4x4>( r01, r23 );
+					return impl::store_matrix_f32<mat4x4_t<float>>( r01, r23 );
 	#else
 		#define L0 0, 1, 0, 1, 4, 5, 4, 5
 		#define L1 1, 0, 1, 0, 5, 4, 5, 4
@@ -1129,7 +1127,7 @@ namespace xstd::math {
 				if ( !std::is_constant_evaluated() && !xstd::is_consteval( *this ) ) {
 					__m256 v01, v23;
 					impl::load_matrix_f32( m, v01, v23 );
-					impl::tranpose_inplace_f32( v01, v23 );
+					impl::transpose_inplace_f32( v01, v23 );
 					return impl::store_matrix_f32<mat4x4_t<float>>( v01, v23 );
 				}
 			}
