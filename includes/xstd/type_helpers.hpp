@@ -3,6 +3,7 @@
 #include <type_traits>
 #include <optional>
 #include <cstdint>
+#include <cstring>
 #include <array>
 #include <span>
 #include <tuple>
@@ -904,9 +905,12 @@ namespace xstd {
 				using T = typename trivial_converter<N>::integral_unsigned;
 				return *( const T* ) a ^ *( const T* ) b;
 			} else if constexpr ( N == 16 || N == 32 ) {
+				// Declared, not `load_misaligned<vec_t>`: cudafe++ spells a vector template argument
+				// with `[[gnu::vector_size]]`, which the host GCC drops, leaving a scalar.
 				using vec_t = native_vector<uint64_t, N / 8>;
-				auto c      = load_misaligned<vec_t>( a );
-				auto c2     = load_misaligned<vec_t>( b );
+				vec_t c, c2;
+				std::memcpy( &c, a, sizeof( vec_t ) );
+				std::memcpy( &c2, b, sizeof( vec_t ) );
 
 				if constexpr ( Xorable<vec_t, vec_t> ) {
 					c ^= c2;

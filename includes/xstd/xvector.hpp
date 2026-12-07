@@ -447,11 +447,11 @@ namespace xstd {
 	#else
 		#if __has_ia32_vector_builtin( __builtin_ia32_ptestz128 )
 				if constexpr ( ByteLength == 16 )
-					return ( bool ) __builtin_ia32_ptestz128( ( native_vector<long long, 2> ) vec_bytes._nat, ( native_vector<long long, 2> ) vec_bytes._nat );
+					return ( bool ) __builtin_ia32_ptestz128( bit_cast<native_vector<long long, 2>>( vec_bytes._nat ), bit_cast<native_vector<long long, 2>>( vec_bytes._nat ) );
 		#endif
 		#if __has_ia32_vector_builtin( __builtin_ia32_ptestz256 )
 				if constexpr ( ByteLength == 32 )
-					return ( bool ) __builtin_ia32_ptestz256( ( native_vector<long long, 4> ) vec_bytes._nat, ( native_vector<long long, 4> ) vec_bytes._nat );
+					return ( bool ) __builtin_ia32_ptestz256( bit_cast<native_vector<long long, 4>>( vec_bytes._nat ), bit_cast<native_vector<long long, 4>>( vec_bytes._nat ) );
 		#endif
 	#endif
 #endif
@@ -612,11 +612,11 @@ namespace xstd {
 	#else
 		#if __has_ia32_vector_builtin( __builtin_ia32_movmskps )
 					if constexpr ( ByteLength == 16 )
-						return ( uint32_t ) __builtin_ia32_movmskps( ( native_vector<float, 4> ) _nat );
+						return ( uint32_t ) __builtin_ia32_movmskps( bit_cast<native_vector<float, 4>>( _nat ) );
 		#endif
 		#if __has_ia32_vector_builtin( __builtin_ia32_movmskps256 )
 					if constexpr ( ByteLength == 32 )
-						return ( uint32_t ) __builtin_ia32_movmskps256( ( native_vector<float, 8> ) _nat );
+						return ( uint32_t ) __builtin_ia32_movmskps256( bit_cast<native_vector<float, 8>>( _nat ) );
 		#endif
 	#endif
 #endif
@@ -641,11 +641,11 @@ namespace xstd {
 	#else
 		#if __has_ia32_vector_builtin( __builtin_ia32_movmskpd )
 					if constexpr ( ByteLength == 16 )
-						return ( uint32_t ) __builtin_ia32_movmskpd( ( native_vector<double, 2> ) _nat );
+						return ( uint32_t ) __builtin_ia32_movmskpd( bit_cast<native_vector<double, 2>>( _nat ) );
 		#endif
 		#if __has_ia32_vector_builtin( __builtin_ia32_movmskpd256 )
 					if constexpr ( ByteLength == 32 )
-						return ( uint32_t ) __builtin_ia32_movmskpd256( ( native_vector<double, 4> ) _nat );
+						return ( uint32_t ) __builtin_ia32_movmskpd256( bit_cast<native_vector<double, 4>>( _nat ) );
 		#endif
 	#endif
 #endif
