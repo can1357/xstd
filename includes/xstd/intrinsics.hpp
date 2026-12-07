@@ -1121,5 +1121,5 @@ FORCE_INLINE static bool cmpxchg( volatile T& data, T& expected, const T& desire
 }
 template<typename T>
 FORCE_INLINE static bool cmpxchg( std::atomic<T>& data, T& expected, const T& desired ) {
-	return cmpxchg( *( volatile T* ) &data, expected, desired );
+	return data.compare_exchange_strong( expected, desired );
 }

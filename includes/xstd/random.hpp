@@ -213,12 +213,12 @@ namespace xstd {
 	struct atomic_pcg64 {
 		using result_type = uint64_t;
 
-		volatile pcg_u128 state = pcg_u128{ 0, 0 };
+		std::atomic<pcg_u128> state{};
 		inline atomic_pcg64( uint64_t s = 0xcafef00dd15ea5e5 ) { seed( s ); }
 		inline void seed( uint64_t s ) {
 			pcg_u128 tmp = { s, 6364136223846793005 };
 			pce_64( tmp );
-			( pcg_u128& ) state = tmp;
+			state.store( tmp );
 		}
 
 		static inline constexpr result_type min() { return ( std::numeric_limits<result_type>::min )(); }
@@ -226,8 +226,7 @@ namespace xstd {
 		inline constexpr double entropy() const noexcept { return sizeof( result_type ) * 8; }
 
 		inline result_type operator()() {
-			pcg_u128 s0 = ( pcg_u128& ) state;
-			std::atomic_thread_fence( std::memory_order::release );
+			pcg_u128 s0 = state.load();
 			while ( true ) {
 				pcg_u128 s1   = s0;
 				result_type r = pce_64( s1 );

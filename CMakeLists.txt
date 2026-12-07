@@ -7,6 +7,18 @@ add_library(xstd::xstd ALIAS xstd)
 target_include_directories(xstd INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/includes)
 target_compile_features(xstd INTERFACE cxx_std_20)
 
+# Wide atomics may be lowered to out-of-line operations on Linux.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
+  target_link_libraries(xstd INTERFACE atomic)
+endif()
+
+# Darwin has no libatomic fallback for wide atomics. All Intel Macs have CX16.
+if(APPLE AND CMAKE_CXX_COMPILER_ID MATCHES "Clang" AND
+   (CMAKE_OSX_ARCHITECTURES MATCHES "(^|;)x86_64(;|$)" OR
+    (NOT CMAKE_OSX_ARCHITECTURES AND CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64")))
+  target_compile_options(xstd INTERFACE $<$<COMPILE_LANGUAGE:CXX>:-Xarch_x86_64;-mcx16>)
+endif()
+
 # Portability on non-MSVC compilers.
 if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
   target_compile_options(xstd INTERFACE
@@ -62,6 +74,7 @@ if(XSTD_BUILD_CHECKS)
   # Each tests/<name>_test.cpp is a self-contained program; most are differential
   # (accelerated path against a scalar reference) rather than bare vectors.
   enable_testing()
+  find_package(Threads REQUIRED)
   file(GLOB xstd_tests RELATIVE ${CMAKE_CURRENT_SOURCE_DIR}/tests
        ${CMAKE_CURRENT_SOURCE_DIR}/tests/*_test.cpp)
   foreach(test_source IN LISTS xstd_tests)
@@ -73,4 +86,5 @@ if(XSTD_BUILD_CHECKS)
     endif()
     add_test(NAME ${test_name} COMMAND xstd_${test_name}_test)
   endforeach()
+  target_link_libraries(xstd_portability_test PRIVATE Threads::Threads)
 endif()
