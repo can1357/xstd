@@ -3,8 +3,13 @@
 #include <algorithm>
 #include <bit>
 #include <array>
+#include <cstring>
 #include <span>
 #include "bitwise.hpp"
+
+#if ARM64_TARGET && !MS_COMPILER
+	#include <arm_neon.h>
+#endif
 
 // [[Configuration]]
 // XSTD_SIMD_WIDTH: Defines the default SIMD length for xstd::max_vec_t.
@@ -68,9 +73,9 @@ namespace xstd {
 			// If we're at the current vector:
 			else if constexpr ( I < N1 )
 				return make_slice_sequence<I + 1, N1, N2, Ix..., int( I )>();
-			// If we're at the undefined vector:
+			// Pad with the first lane of the zero vector.
 			else
-				return make_slice_sequence<I + 1, N1, N2, Ix..., int( -1 )>();
+				return make_slice_sequence<I + 1, N1, N2, Ix..., int( N1 )>();
 		}
 		template<size_t I, size_t N1, size_t N2, int... Ix>
 		FORCE_INLINE constexpr auto make_combination_sequence() {
@@ -133,16 +138,22 @@ namespace xstd {
 		// Construction by load.
 		//
 		FORCE_INLINE constexpr static xvec load( const T* from ) noexcept {
-			if ( !std::is_constant_evaluated() ) {
-				return xvec( std::in_place_t{}, load_misaligned<native_vector<T, N>>( from ) );
-			} else {
-				xvec result{};
-				for ( size_t i = 0; i != N; i++ )
-					result._data[ i ] = from[ i ];
-				return result;
-			}
+			if ( !std::is_constant_evaluated() )
+				return load( static_cast<const void*>( from ) );
+
+			xvec result{};
+			for ( size_t i = 0; i != N; i++ )
+				result._data[ i ] = from[ i ];
+			return result;
 		}
-		FORCE_INLINE static xvec load( const void* from ) noexcept { return xvec( std::in_place_t{}, load_misaligned<native_vector<T, N>>( from ) ); }
+		FORCE_INLINE static xvec load( const void* from ) noexcept {
+			// The source need not contain native vector objects. Read its bytes
+			// without imposing the vector type's alignment or aliasing rules.
+			//
+			native_type value{};
+			std::memcpy( &value, from, ByteLength );
+			return xvec( std::in_place_t{}, value );
+		}
 
 		// Construction by broadcast.
 		//
@@ -335,7 +346,7 @@ namespace xstd {
 		FORCE_INLINE constexpr operator std::array<T, N>() const noexcept { return _data; }
 		FORCE_INLINE constexpr std::array<T, N> to_array() const noexcept { return _data; }
 
-		// Vector shuffle.
+		// Vector shuffle. Use -1 only for lanes whose values do not matter.
 		//
 		template<int... Ix>
 		FORCE_INLINE constexpr xvec<T, sizeof...( Ix )> shuffle( const xvec& other, std::integer_sequence<int, Ix...> seq = {} ) const noexcept {
@@ -365,19 +376,22 @@ namespace xstd {
 			return out;
 		}
 
-		// Vector slicing.
+		// Vector slicing and resizing zero-fill lanes past the input.
 		//
 		template<size_t Offset, size_t _Count = std::string::npos> requires ( Offset < N )
 		[[nodiscard]] FORCE_INLINE constexpr auto slice() const noexcept {
 			constexpr size_t Count = _Count == std::string::npos ? ( N - Offset ) : _Count;
-			return shuffle( *this, make_slice_sequence<N, Offset, Count>() );
+			if constexpr ( Count <= N - Offset )
+				return shuffle( *this, make_slice_sequence<N, Offset, Count>() );
+			else
+				return shuffle( xvec{}, make_slice_sequence<N, Offset, Count>() );
 		}
 		template<size_t N2>
 		[[nodiscard]] FORCE_INLINE constexpr xvec<T, N2> resize() const noexcept {
 			if constexpr ( N2 == N )
 				return *this;
 			else
-				return shuffle( *this, make_resize_sequence<N, N2>() );
+				return slice<0, N2>();
 		}
 
 		// Vector combine.
@@ -456,9 +470,52 @@ namespace xstd {
 
 		// Creates a mask made up of the most significant bit of each byte.
 		//
-		// - Split up calculation for > u32.
 		FORCE_INLINE constexpr auto bmask() const noexcept requires ( ByteLength <= 64 )
 		{
+#if ARM64_TARGET && !MS_COMPILER
+			if constexpr ( ByteLength == 16 || ByteLength == 32 || ByteLength == 64 ) {
+				if ( !std::is_constant_evaluated() ) {
+					// Expand each byte's sign bit, mask it with its bit position,
+					// then pairwise-add the disjoint bits across registers.
+					//
+					const auto positions = vreinterpretq_u8_u64( vdupq_n_u64( 0x8040201008040201ull ) );
+					auto byte_vec        = bytes();
+					auto chunk           = [ & ]<size_t I>() {
+						auto lanes = byte_vec.template slice<I, 16>();
+						auto signs = vcltq_s8( xstd::bit_cast<int8x16_t>( lanes._nat ), vdupq_n_s8( 0 ) );
+						return vandq_u8( signs, positions );
+					};
+					const auto m0 = chunk.template operator()<0>();
+					if constexpr ( ByteLength == 16 ) {
+						const auto s0 = vpaddq_u8( m0, m0 );
+						const auto s1 = vpaddq_u8( s0, s0 );
+						return uint32_t( vgetq_lane_u16( vreinterpretq_u16_u8( vpaddq_u8( s1, s1 ) ), 0 ) );
+					} else {
+						const auto s0 = vpaddq_u8( m0, chunk.template operator()<16>() );
+						if constexpr ( ByteLength == 32 ) {
+							const auto s1 = vpaddq_u8( s0, s0 );
+							return vgetq_lane_u32( vreinterpretq_u32_u8( vpaddq_u8( s1, s1 ) ), 0 );
+						} else {
+							const auto s1 = vpaddq_u8( chunk.template operator()<32>(), chunk.template operator()<48>() );
+							const auto s2 = vpaddq_u8( s0, s1 );
+							return vgetq_lane_u64( vreinterpretq_u64_u8( vpaddq_u8( s2, s2 ) ), 0 );
+						}
+					}
+				}
+			}
+#endif
+#if AMD64_TARGET && CLANG_COMPILER
+			if constexpr ( ByteLength == 64 ) {
+				if ( !std::is_constant_evaluated() ) {
+					// Let LLVM pick the movemask for the enclosing function's
+					// target, including function-local AVX-512 multiversioning.
+					//
+					using packed_mask = bool __attribute__( ( ext_vector_type( 64 ) ) );
+					const auto signs  = reinterpret<int8_t>()._nat < int8_t( 0 );
+					return xstd::bit_cast<uint64_t>( __builtin_convertvector( signs, packed_mask ) );
+				}
+			}
+#endif
 			if constexpr ( 32 < ByteLength ) {
 				auto byte_vec = bytes();
 				uint32_t low  = byte_vec.template slice<0, 32>().bmask();
@@ -513,7 +570,20 @@ namespace xstd {
 		{
 			if constexpr ( sizeof( T ) == 1 ) {
 				return bmask();
+			} else if constexpr ( ByteLength > 64 ) {
+#if !AMD64_TARGET && !MS_COMPILER
+				if ( !std::is_constant_evaluated() )
+					return uint64_t( narrow_bmask() );
+#endif
+				// Wide vectors cannot use a single byte mask before compression.
+				//
+				constexpr size_t half = Length / 2;
+				return uint64_t( slice<0, half>().mask() ) | ( uint64_t( slice<half>().mask() ) << half );
 			} else if constexpr ( sizeof( T ) == 2 ) {
+#if !AMD64_TARGET && !MS_COMPILER
+				if ( !std::is_constant_evaluated() )
+					return uint64_t( narrow_bmask() );
+#endif
 				return bit_pext<uint64_t>( bmask(), 0xAAAAAAAAAAAAAAAAull );
 			} else if constexpr ( sizeof( T ) == 4 ) {
 				// Handle hardware accelerated sizes.
@@ -528,15 +598,19 @@ namespace xstd {
 	#else
 		#if __has_ia32_vector_builtin( __builtin_ia32_movmskps )
 					if constexpr ( ByteLength == 16 )
-						return ( uint32_t ) __builtin_ia32_movmskps( _nat );
+						return ( uint32_t ) __builtin_ia32_movmskps( ( native_vector<float, 4> ) _nat );
 		#endif
 		#if __has_ia32_vector_builtin( __builtin_ia32_movmskps256 )
 					if constexpr ( ByteLength == 32 )
-						return ( uint32_t ) __builtin_ia32_movmskps256( _nat );
+						return ( uint32_t ) __builtin_ia32_movmskps256( ( native_vector<float, 8> ) _nat );
 		#endif
 	#endif
 #endif
 				}
+#if !AMD64_TARGET && !MS_COMPILER
+				if ( !std::is_constant_evaluated() )
+					return uint32_t( narrow_bmask() );
+#endif
 				return ( uint32_t ) bit_pext<uint64_t>( bmask(), 0x8888888888888888ull );
 			} else if constexpr ( sizeof( T ) == 8 ) {
 				// Handle hardware accelerated sizes.
@@ -551,20 +625,38 @@ namespace xstd {
 	#else
 		#if __has_ia32_vector_builtin( __builtin_ia32_movmskpd )
 					if constexpr ( ByteLength == 16 )
-						return ( uint32_t ) __builtin_ia32_movmskpd( _nat );
+						return ( uint32_t ) __builtin_ia32_movmskpd( ( native_vector<double, 2> ) _nat );
 		#endif
 		#if __has_ia32_vector_builtin( __builtin_ia32_movmskpd256 )
 					if constexpr ( ByteLength == 32 )
-						return ( uint32_t ) __builtin_ia32_movmskpd256( _nat );
+						return ( uint32_t ) __builtin_ia32_movmskpd256( ( native_vector<double, 4> ) _nat );
 		#endif
 	#endif
 #endif
 				}
+#if !AMD64_TARGET && !MS_COMPILER
+				if ( !std::is_constant_evaluated() )
+					return uint32_t( narrow_bmask() );
+#endif
 				return ( uint32_t ) bit_pext<uint64_t>( bmask(), 0x8080808080808080ull );
 			} else {
 				static_assert( sizeof( T ) == -1, "Invalid size for mask()" );
 			}
 		}
+
+#if !AMD64_TARGET && !MS_COMPILER
+	   private:
+		FORCE_INLINE uint64_t narrow_bmask() const noexcept {
+			// Shift the high byte into place before narrowing: mask() works
+			// for arbitrary values, not just all-ones/zero comparisons.
+			//
+			using S = convert_int_t<T>;
+			auto hi = reinterpret<S>() >> S( ( sizeof( T ) - 1 ) * 8 );
+			return hi.template cast<uint8_t>().bmask();
+		}
+
+	   public:
+#endif
 
 		// Vector equal comparison.
 		//
@@ -626,6 +718,15 @@ namespace xstd {
 		template<typename T, size_t N>
 		FORCE_INLINE inline constexpr bvec<sizeof( T[ N ] )> bytes( xvec<T, N> x ) noexcept {
 			return x.bytes();
+		}
+
+		// Select per lane with an all-ones or all-zero mask.
+		//
+		template<typename M, typename T, size_t N> requires ( sizeof( M ) == sizeof( T ) )
+		FORCE_INLINE inline constexpr xvec<T, N> select( const xvec<M, N>& mask, const xvec<T, N>& yes, const xvec<T, N>& no ) noexcept {
+			using U = convert_uint_t<T>;
+			auto m  = mask.template reinterpret<U>();
+			return ( ( yes.template reinterpret<U>() & m ) | ( no.template reinterpret<U>() & ~m ) ).template reinterpret<T>();
 		}
 
 		// Vector broadcast.
