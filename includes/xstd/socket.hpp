@@ -288,7 +288,14 @@ namespace xstd::net {
 		static socket_error get_last_error( socket_error value_or = {} ) {
 			socket_error err;
 	#if XSTD_WINSOCK
+				// LastErrorValue is at 0x68 in the 64-bit TEB; ARM64 holds the TEB in x18.
+		#if AMD64_TARGET
 			err = ( socket_error ) __readgsdword( 0x68 );
+		#elif MS_COMPILER
+			err = ( socket_error ) __readx18dword( 0x68 );
+		#else
+			asm volatile( "ldr %w0, [x18, #0x68]" : "=r"( err )::"memory" );
+		#endif
 	#else
 			err = errno;
 	#endif
