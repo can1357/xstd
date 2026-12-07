@@ -837,29 +837,28 @@ namespace xstd {
 
 	// Misaligned memory helpers.
 	//
+	// Byte copies: they carry no alignment and, unlike a packed-struct access,
+	// no type-based aliasing assumption (GCC drops packed for non-POD members
+	// and may reorder a vector-typed access around writes of its element type).
+	//
 	template<typename T>
 	FORCE_INLINE inline T load_misaligned( const void* p ) {
+		std::array<char, sizeof( T )> raw;
 #if GNU_COMPILER
-		struct wrapper {
-			T value;
-		} __attribute__( ( packed ) );
-		return ( ( const wrapper* ) p )->value;
+		__builtin_memcpy( raw.data(), p, sizeof( T ) );
 #else
-		using wrapper = std::array<char, sizeof( T )>;
-		return xstd::bit_cast<T>( *( const wrapper* ) p );
+		raw = *( const std::array<char, sizeof( T )>* ) p;
 #endif
+		return xstd::bit_cast<T>( raw );
 	}
 
 	template<typename T>
 	FORCE_INLINE inline void store_misaligned( void* p, T r ) {
+		auto raw = xstd::bit_cast<std::array<char, sizeof( T )>>( r );
 #if GNU_COMPILER
-		struct wrapper {
-			T value;
-		} __attribute__( ( packed ) );
-		( ( wrapper* ) p )->value = r;
+		__builtin_memcpy( p, raw.data(), sizeof( T ) );
 #else
-		using wrapper   = std::array<char, sizeof( T )>;
-		*( wrapper* ) p = xstd::bit_cast<wrapper>( r );
+		*( std::array<char, sizeof( T )>* ) p = raw;
 #endif
 	}
 
@@ -1618,6 +1617,17 @@ namespace xstd {
 				}
 			}
 #endif
+			// Strings: the standard (C++23) or libstdc++'s pre-C++23 spelling keeps
+			// the old prefix and leaves the grown tail uninitialized.
+			//
+			constexpr auto keep_all = []( auto*, size_t n ) { return n; };
+			if constexpr ( requires( C& c ) { c.resize_and_overwrite( length, keep_all ); } ) {
+				ref.resize_and_overwrite( length, keep_all );
+				return;
+			} else if constexpr ( requires( C& c ) { c.__resize_and_overwrite( length, keep_all ); } ) {
+				ref.__resize_and_overwrite( length, keep_all );
+				return;
+			}
 		}
 		ref.resize( length );
 	}
