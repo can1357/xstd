@@ -10,14 +10,14 @@ namespace xstd::encode {
 		//
 		template<size_t N>
 		inline constexpr std::array<char, 0x100> reverse_dictionary( const char ( &v )[ N ] ) {
-			std::array<char, 0x100> res = { -1 };
+			std::array<char, 0x100> res = { char( -1 ) };
 			for ( size_t n = 0; n != ( N - 2 ); n++ )
 				res[ ( uint8_t ) v[ n ] ] = ( char ) n;
 			return res;
 		}
 		template<size_t N>
 		inline constexpr std::array<char, 0x100> forward_dictionary( const char ( &v )[ N ] ) {
-			std::array<char, 0x100> res = { -1 };
+			std::array<char, 0x100> res = { char( -1 ) };
 			for ( size_t n = 0; n != ( N - 1 ); n++ )
 				res[ n ] = v[ n ];
 			return res;
