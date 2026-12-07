@@ -25615,40 +25615,22 @@ namespace ia32
 
 	// CPUID:
 	//
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wuninitialized"
-	using cpuid_result =    std::array<uint32_t, 4>;
+	using cpuid_result = std::array<uint32_t, 4>;
 	template<typename T>
 	concept CpuidResult = sizeof( T ) == sizeof( cpuid_result );
 
 	template<CpuidResult T = cpuid_result>
 	_LINKAGE T query_cpuid( uint64_t leaf, uint64_t subleaf = 0 )
 	{
-		cpuid_result result;
-		register uint64_t tmp asm( "rbx" );
-		asm volatile( R"(
-			movq   %%rbx, %q1
-			cpuid
-			xchgq  %q1,   %%rbx  
-		)" : "=a"( result[ 0 ] ), "=&r"( result[ 1 ] ), "=c"( result[ 2 ] ), "=&d"( result[ 3 ] ) : "r" ( tmp ), "a"( leaf ), "c"( subleaf ) );
-		return xstd::bit_cast< T >( result );
+		cpuid_result result{ uint32_t( leaf ), 0, uint32_t( subleaf ), 0 };
+		asm volatile( "cpuid" : "+a"( result[ 0 ] ), "=b"( result[ 1 ] ), "+c"( result[ 2 ] ), "=d"( result[ 3 ] ) );
+		return xstd::bit_cast<T>( result );
 	}
 	template<CpuidResult T = cpuid_result>
 	_LINKAGE void query_cpuid( T* out, uint64_t leaf, uint64_t subleaf = 0 )
 	{
-		v4d_u result;
-		asm volatile( R"(
-			 mov     %%rbx,  %%r8
-			 cpuid
-			 vmovd   %%eax,  %0
-			 vpinsrd $1,     %%ebx, %0, %0
-			 vpinsrd $2,     %%ecx, %0, %0
-			 vpinsrd $3,     %%edx, %0, %0
-			 mov     %%r8,   %%rbx
-		)" : "=x" ( result ), "+a" ( leaf ), "+c" ( subleaf ) :: "rdx", "r8" );
-		xstd::store_misaligned<v4d_u>( out, result );
+		xstd::store_misaligned( out, query_cpuid( leaf, subleaf ) );
 	}
-#pragma clang diagnostic pop
 	
 	namespace impl
 	{
