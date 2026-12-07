@@ -222,10 +222,24 @@ inline static constexpr bool has_ms_extensions() { return HAS_MS_EXTENSIONS; }
 #endif
 inline static constexpr bool cxx_has_rtti() { return HAS_RTTI; }
 
-#if ( defined( _HAS_EXCEPTIONS ) && !_HAS_EXCEPTIONS ) || ( defined( __cpp_exceptions ) && !__cpp_exceptions )
-	#define HAS_CXX_EH 0
-#else
+// Clang and GCC define __EXCEPTIONS exactly while exceptions are enabled; MSVC
+// defines _CPPUNWIND the same way, and its STL defines _HAS_EXCEPTIONS. An
+// absent macro therefore means disabled, not "unknown".
+//
+#if defined( _HAS_EXCEPTIONS )
+	#define HAS_CXX_EH _HAS_EXCEPTIONS
+#elif MS_COMPILER
+	#if defined( _CPPUNWIND )
+		#define HAS_CXX_EH _CPPUNWIND
+	#else
+		#define HAS_CXX_EH 0
+	#endif
+#elif defined( __EXCEPTIONS )
+	#define HAS_CXX_EH __EXCEPTIONS
+#elif defined( __cpp_exceptions )
 	#define HAS_CXX_EH 1
+#else
+	#define HAS_CXX_EH 0
 #endif
 inline static constexpr bool cxx_has_eh() { return HAS_CXX_EH; }
 
