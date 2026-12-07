@@ -294,10 +294,10 @@ namespace xstd {
 	//
 	template<bool ToLower, typename To, typename From>
 	inline std::basic_string<To> convert_case( std::basic_string_view<From> src ) {
-		size_t max_out = Same<To, From> ? src.size() + codepoint_cvt<To>::max_out : codepoint_cvt<To>::max_out * src.size();
+		size_t max_out = sizeof( To ) == sizeof( From ) ? src.size() : codepoint_cvt<To>::max_out * src.size();
 		std::basic_string<To> result( max_out, '\0' );
-		size_t length = utf_convert<To, From, true, !ToLower, ToLower>( src, result );
-		shrink_resize( result, length );
+		auto converted = utf_convert<To, From, true, !ToLower, ToLower>( src, result );
+		shrink_resize( result, converted.written );
 		return result;
 	}
 	template<typename Encoding, String S>
