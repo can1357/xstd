@@ -313,15 +313,15 @@ namespace xstd {
 		FORCE_INLINE constexpr value_type digest() noexcept { return finalize().iv[ 0 ]; }
 		FORCE_INLINE constexpr value_type digest() const noexcept {
 			if ( finalized() ) [[likely]]
-				return iv;
+				return iv[ 0 ];
 			auto clone{ *this };
 			return clone.digest();
 		}
 
 		// Explicit conversions.
 		//
-		constexpr uint32_t as32() const noexcept { return uint32_t( digest()[ 0 ] ); }
-		constexpr uint64_t as64() const noexcept { return uint64_t( digest()[ 0 ] ); }
+		constexpr uint32_t as32() const noexcept { return uint32_t( digest() ); }
+		constexpr uint64_t as64() const noexcept { return uint64_t( digest() ); }
 
 		// Implicit conversions.
 		//
