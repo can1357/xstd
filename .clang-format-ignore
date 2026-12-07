@@ -5,3 +5,6 @@ includes/xstd/robin_hood.hpp
 includes/ia32.hpp
 includes/ia32/**
 includes/frozen/**
+
+# Generated Unicode tables (scripts/gen_unicode_*.py).
+includes/xstd/utf/*_data.hpp

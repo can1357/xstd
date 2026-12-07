@@ -12,3 +12,6 @@ compile_commands.json
 
 # OS
 .DS_Store
+
+# UCD download cache for scripts/gen_unicode_*.py
+scripts/ucd/
