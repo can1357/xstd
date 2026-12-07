@@ -8,9 +8,7 @@
 #include "bitwise.hpp"
 #include "hexdump.hpp"
 
-// CRC is optional in Armv8.0 and only becomes mandatory in Armv8.1, so unlike
-// SSE4.2 on AMD64 its presence has to be established rather than assumed. A
-// bare aarch64 target without it must stay on the tables.
+// CRC is optional in Armv8.0 and mandatory starting in Armv8.1-A.
 //
 #ifndef XSTD_ARM_CRC32
 	#if ARM64_TARGET && defined( __ARM_FEATURE_CRC32 ) && ( GNU_COMPILER || MS_COMPILER )
@@ -21,10 +19,14 @@
 #endif
 
 // [[Configuration]]
-// XSTD_HW_CRC32C: Determines the availability of hardware CRC32C.
+// XSTD_HW_CRC32C: Enables CRC32C when the target supports Arm CRC or x86 SSE4.2.
 //
 #ifndef XSTD_HW_CRC32C
-	#define XSTD_HW_CRC32C ( ( AMD64_TARGET && ( GNU_COMPILER || MS_COMPILER ) ) || XSTD_ARM_CRC32 )
+	#if XSTD_ARM_CRC32 || ( AMD64_TARGET && ( defined( __SSE4_2__ ) || defined( __CRC32__ ) || ( MS_COMPILER && defined( __AVX__ ) ) ) )
+		#define XSTD_HW_CRC32C 1
+	#else
+		#define XSTD_HW_CRC32C 0
+	#endif
 #endif
 
 // [[Configuration]]
@@ -37,8 +39,10 @@
 	#define XSTD_HW_CRC32 XSTD_ARM_CRC32
 #endif
 
-#if ARM64_TARGET
+#if ARM64_TARGET && GNU_COMPILER && ( XSTD_HW_CRC32C || XSTD_HW_CRC32 )
 	#include <arm_acle.h>
+#elif AMD64_TARGET && MS_COMPILER && XSTD_HW_CRC32C
+	#include <immintrin.h>
 #endif
 
 namespace xstd::impl {
@@ -122,11 +126,6 @@ namespace xstd::impl {
 			crc = hw_crc32i<Castagnoli>( *ptr, crc ), ptr += 1;
 		return crc;
 	}
-#else
-	template<bool Castagnoli, xstd::Integral T>
-	static uint32_t hw_crc32i( T value, uint32_t crc );
-	template<bool Castagnoli>
-	static uint32_t hw_crc32i( const uint8_t* ptr, size_t length, uint32_t crc );
 #endif
 };
 
@@ -179,8 +178,7 @@ namespace xstd {
 		// Appends the given array of bytes into the hash value.
 		//
 		FORCE_INLINE constexpr void add_bytes( const uint8_t* data, size_t n ) {
-			// If non-constexpr evaluation of CRC32C under a host with support, use hardware primitive.
-			//
+#if XSTD_HW_CRC32C || XSTD_HW_CRC32
 			if constexpr ( enable_hwcrc ) {
 				if ( !std::is_constant_evaluated() ) {
 					value = ~impl::hw_crc32i<hw_castagnoli>( data, n, ~value );
@@ -188,8 +186,7 @@ namespace xstd {
 				}
 			}
 
-			// Otherwise fallback to software mode.
-			//
+#endif
 			U crc = ~value;
 			while ( n-- )
 				crc = ( ~lookup_table[ U( *data++ ) ^ ( crc & U( 0xFF ) ) ] ) ^ ( crc >> U( 8 ) );
@@ -207,13 +204,13 @@ namespace xstd {
 				add_bytes( arr.data(), arr.size() );
 #endif
 			} else {
-				// If non-constexpr evaluation of CRC32C under a host with support, use hardware primitive.
-				//
+#if XSTD_HW_CRC32C || XSTD_HW_CRC32
 				if constexpr ( Integral<T> && enable_hwcrc ) {
 					value = ~impl::hw_crc32i<hw_castagnoli>( data, ~value );
 					return;
 				}
 
+#endif
 				add_bytes( ( const uint8_t* ) &data, sizeof( T ) );
 			}
 		}
