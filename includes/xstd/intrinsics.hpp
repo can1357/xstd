@@ -346,7 +346,7 @@ MUST_MATCH( DEBUG_BUILD );
 //
 #if HAS_MS_EXTENSIONS
 	#include <intrin.h>
-	#if MS_COMPILER
+	#if MS_COMPILER && AMD64_TARGET
 		#include <xmmintrin.h>
 	#endif
 #endif
@@ -462,8 +462,10 @@ FORCE_INLINE constexpr static void yield_cpu() {
 	asm volatile( "pause" ::: "memory" );
 #elif AMD64_TARGET && MS_COMPILER
 	_mm_pause();
+#elif ARM64_TARGET && MS_COMPILER
+	__yield();
 #elif ARM64_TARGET
-	asm volatile( "isb" ::: "memory" );
+	asm volatile( "yield" ::: "memory" );
 #else
 	std::atomic_thread_fence( std::memory_order::release );  // Close enough...
 #endif
@@ -471,12 +473,12 @@ FORCE_INLINE constexpr static void yield_cpu() {
 
 // Define task priority.
 // [[Configuration]]
-//  - XSTD_HAS_TASK_PRIORITY: If set enables task priority, by default set if kernel target.
+//  - XSTD_HAS_TASK_PRIORITY: Enables task priority, by default only on x86-64 kernel targets.
 //  - XSTD_SYNC_TPR: Generic task priority for sync, I/O streams, sockets, etc.
 //
 using task_priority_t = uintptr_t;
 #ifndef XSTD_HAS_TASK_PRIORITY
-	#define XSTD_HAS_TASK_PRIORITY KERNEL_TARGET
+	#define XSTD_HAS_TASK_PRIORITY ( KERNEL_TARGET && AMD64_TARGET )
 #endif
 #ifndef XSTD_SYNC_TPR
 	#if XSTD_HAS_TASK_PRIORITY
@@ -520,8 +522,11 @@ FORCE_INLINE static uint64_t read_cycle_counter() {
 	val = low | ( uint64_t( high ) << 32 );
 #elif AMD64_TARGET && MS_COMPILER
 	val = __rdtsc();
+#elif ARM64_TARGET && MS_COMPILER
+	constexpr int cntvct_el0 = 0x5f02;
+	val                      = uint64_t( _ReadStatusReg( cntvct_el0 ) );
 #elif ARM64_TARGET
-	asm( "mrs %0, cntvct_el0" : "=r"( val ) );
+	asm volatile( "mrs %0, cntvct_el0" : "=r"( val ) );
 #else
 	static std::atomic<uint64_t> ctr = 0;
 	val                              = ctr++;
@@ -532,42 +537,38 @@ FORCE_INLINE static uint64_t read_cycle_counter() {
 // Gets a pseudo thread identifier in a fast way.
 //
 FORCE_INLINE static size_t get_thread_uid() {
-#if AMD64_TARGET
-	#if WINDOWS_TARGET || OSX_TARGET
-		#if __has_builtin( __builtin_ia32_rdgsbase64 )
-	return __builtin_ia32_rdgsbase64();
-		#elif MS_COMPILER
-	return _readgsbase_u64();
-		#else
-	size_t id;
-	asm( "rdgsbase %0" : "=r"( id ) );
-	return id;
-		#endif
-	#else
-		#if __has_builtin( __builtin_ia32_rdfsbase64 )
-	return __builtin_ia32_rdfsbase64();
-		#elif MS_COMPILER
-	return _readfsbase_u64();
-		#else
-	size_t id;
-	asm( "rdfsbase %0" : "=r"( id ) );
-	return id;
-		#endif
-	#endif
-// NVCC may report the host builtin without accepting it in its own front end.
-#elif !defined( __CUDACC__ ) && __has_builtin( __builtin_thread_pointer )
-	return ( size_t ) __builtin_thread_pointer();
-#elif ARM64_TARGET
+#if AMD64_TARGET && HAS_MS_EXTENSIONS
+	// NT_TIB.Self is available without the optional FSGSBASE instructions.
+	return __readgsqword( 0x30 );
+#elif ARM64_TARGET && MS_COMPILER
+	return __getReg( 18 );  // Windows reserves x18 for the thread environment block.
+#elif ARM64_TARGET && WINDOWS_TARGET
 	size_t tid;
-	#if RC_OSX
+	asm( "mov %0, x18" : "=r"( tid ) );
+	return tid;
+#elif ARM64_TARGET && OSX_TARGET
+	// Darwin's thread-specific data lives in TPIDRRO_EL0, not TPIDR_EL0.
+	size_t tid;
 	asm( "mrs %0, tpidrro_el0" : "=r"( tid ) );
-	#else
+	return tid;
+#elif AMD64_TARGET && OSX_TARGET
+	size_t tid;
+	asm( "mov %%gs:0, %0" : "=r"( tid ) );
+	return tid;
+// NVCC may report the host builtin without accepting it in its own front end.
+#elif UNIX_TARGET && !defined( __CUDACC__ ) && __has_builtin( __builtin_thread_pointer )
+	return ( size_t ) __builtin_thread_pointer();
+#elif AMD64_TARGET && UNIX_TARGET
+	size_t tid;
+	asm( "mov %%fs:0, %0" : "=r"( tid ) );
+	return tid;
+#elif ARM64_TARGET && UNIX_TARGET
+	size_t tid;
 	asm( "mrs %0, tpidr_el0" : "=r"( tid ) );
-	#endif
 	return tid;
 #else
-	static thread_local char __id;
-	return ( size_t ) &__id;
+	static thread_local char id;
+	return ( size_t ) &id;
 #endif
 }
 
