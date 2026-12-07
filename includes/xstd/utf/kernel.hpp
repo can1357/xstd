@@ -7,11 +7,6 @@
 #include <optional>
 #include <tuple>
 #include <utility>
-#if ARM64_TARGET
-	#include <arm_neon.h>
-#elif AMD64_TARGET
-	#include <immintrin.h>
-#endif
 
 // Native-endian fixed-pattern transcode kernels.
 //

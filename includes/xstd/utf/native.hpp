@@ -6,9 +6,6 @@
 #include <optional>
 #include <span>
 #include <utility>
-#if ARM64_TARGET
-	#include <arm_neon.h>
-#endif
 
 namespace xstd::impl::utf::native {
 	// Concatenate two truncating-narrowed eight-unit vectors into 16 bytes.

@@ -7,8 +7,14 @@
 #include <span>
 #include "bitwise.hpp"
 
-#if ARM64_TARGET && !MS_COMPILER
-	#include <arm_neon.h>
+#if ARM64_TARGET
+	#if MS_COMPILER
+		#include <arm64_neon.h>
+	#else
+		#include <arm_neon.h>
+	#endif
+#elif AMD64_TARGET && MS_COMPILER
+	#include <immintrin.h>
 #endif
 
 // [[Configuration]]
@@ -472,7 +478,7 @@ namespace xstd {
 		//
 		FORCE_INLINE constexpr auto bmask() const noexcept requires ( ByteLength <= 64 )
 		{
-#if ARM64_TARGET && !MS_COMPILER
+#if ARM64_TARGET
 			if constexpr ( ByteLength == 16 || ByteLength == 32 || ByteLength == 64 ) {
 				if ( !std::is_constant_evaluated() ) {
 					// Expand each byte's sign bit, mask it with its bit position,

@@ -13,11 +13,6 @@
 #include <utility>
 #include <variant>
 #include "utf.hpp"
-#if ARM64_TARGET
-	#include <arm_neon.h>
-#elif AMD64_TARGET
-	#include <immintrin.h>
-#endif
 
 namespace xstd::impl::utf::valid {
 	// Sixteen bytes at a time are checked with the lookup algorithm of Keiser

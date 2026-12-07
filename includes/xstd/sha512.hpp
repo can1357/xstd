@@ -20,7 +20,11 @@
 #endif
 
 #if XSTD_ARM_SHA512
-	#include <arm_neon.h>
+	#if MS_COMPILER
+		#include <arm64_neon.h>
+	#else
+		#include <arm_neon.h>
+	#endif
 #endif
 
 namespace xstd::impl {

@@ -12,7 +12,7 @@
 // XSTD_HW_PDEP_PEXT: Determines the availability of hardware parallel bit deposit / extraction.
 //
 #ifndef XSTD_HW_BITSCAN
-	#define XSTD_HW_BITSCAN ( __has_builtin( __builtin_ctz ) || ( AMD64_TARGET && MS_COMPILER ) )
+	#define XSTD_HW_BITSCAN ( __has_builtin( __builtin_ctz ) || MS_COMPILER )
 #endif
 #ifndef XSTD_HW_PDEP_PEXT
 	#define XSTD_HW_PDEP_PEXT ( AMD64_TARGET && ( GNU_COMPILER || MS_COMPILER ) )
@@ -110,7 +110,7 @@ namespace xstd {
 		//
 #if XSTD_HW_BITSCAN
 		if ( !std::is_constant_evaluated() ) {
-	#if MS_COMPILER && AMD64_TARGET
+	#if MS_COMPILER
 			if constexpr ( sizeof( T ) <= 4 ) {
 				unsigned long idx;
 				return _BitScanForward( &idx, x ) ? idx : -1;
@@ -159,7 +159,7 @@ namespace xstd {
 				return x ? 31 - __builtin_clz( x ) : -1;
 			else
 				return x ? 63 - __builtin_clzll( x ) : -1;
-	#elif MS_COMPILER && AMD64_TARGET
+	#elif MS_COMPILER
 			if constexpr ( sizeof( T ) <= 4 ) {
 				unsigned long idx;
 				return _BitScanReverse( &idx, x ) ? idx : -1;
