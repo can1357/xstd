@@ -34,14 +34,21 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: linux-gcc,    os: ubuntu-24.04, cxx: g++-14 }
-          - { name: linux-clang,  os: ubuntu-24.04, cxx: clang++-18 }
-          - { name: macos-clang,  os: macos-15,     cxx: c++ }
+          - { name: linux-x64-gcc,       os: ubuntu-24.04,     cxx: g++-14,     isa: -march=x86-64 }
+          - { name: linux-x64-clang,     os: ubuntu-24.04,     cxx: clang++-18, isa: -march=x86-64 }
+          - { name: linux-x64-haswell,   os: ubuntu-24.04,     cxx: clang++-18, isa: -march=haswell }
+          - { name: linux-arm64-gcc,     os: ubuntu-24.04-arm, cxx: g++-14,     isa: -march=armv8-a }
+          - { name: linux-arm64-clang,   os: ubuntu-24.04-arm, cxx: clang++-18, isa: -mcpu=native }
+          - { name: macos-arm64-clang,   os: macos-15,         cxx: c++ }
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - name: configure
-        run: cmake -B build -DXSTD_BUILD_CHECKS=ON -DCMAKE_CXX_COMPILER=${{ matrix.cxx }}
+        run: >-
+          cmake -B build -DXSTD_BUILD_CHECKS=ON
+          -DCMAKE_CXX_COMPILER=${{ matrix.cxx }} -DCMAKE_CXX_FLAGS="${{ matrix.isa }}"
       - name: build
         run: cmake --build build
+      - name: test
+        run: ctest --test-dir build --output-on-failure

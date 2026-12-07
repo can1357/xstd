@@ -38,12 +38,6 @@ if(XSTD_BUILD_CUDA_CHECKS)
     CUDA_STANDARD 20
     CUDA_STANDARD_REQUIRED YES
     CUDA_EXTENSIONS NO)
-
-  # Match the host baseline used by the ordinary compile checks.
-  if(CMAKE_CUDA_COMPILER_ID STREQUAL "NVIDIA" AND CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU"
-     AND CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64")
-    target_compile_options(xstd_cuda_checks PRIVATE -Xcompiler=-march=haswell)
-  endif()
 endif()
 
 # CI / development: compile every public header in one TU at the advertised
@@ -66,11 +60,6 @@ if(XSTD_BUILD_CHECKS)
   add_executable(xstd_include_all ${CMAKE_CURRENT_BINARY_DIR}/include_all.cpp)
   target_link_libraries(xstd_include_all PRIVATE xstd::xstd)
 
-  # xstd assumes BMI2 / SSE4.2 / CX16 on AMD64; match upstream's -march baseline.
-  if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU" AND CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64")
-    target_compile_options(xstd_include_all PRIVATE -march=haswell)
-  endif()
-
   # Each tests/<name>_test.cpp is a self-contained program; most are differential
   # (accelerated path against a scalar reference) rather than bare vectors.
   enable_testing()
@@ -81,9 +70,6 @@ if(XSTD_BUILD_CHECKS)
     string(REGEX REPLACE "_test\\.cpp$" "" test_name ${test_source})
     add_executable(xstd_${test_name}_test tests/${test_source})
     target_link_libraries(xstd_${test_name}_test PRIVATE xstd::xstd)
-    if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU" AND CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64")
-      target_compile_options(xstd_${test_name}_test PRIVATE -march=haswell)
-    endif()
     add_test(NAME ${test_name} COMMAND xstd_${test_name}_test)
   endforeach()
   target_link_libraries(xstd_portability_test PRIVATE Threads::Threads)

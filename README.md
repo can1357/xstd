@@ -13,12 +13,12 @@ add_subdirectory(xstd)               # or FetchContent
 target_link_libraries(app PRIVATE xstd::xstd)
 ```
 
-Requires a C++20 compiler. `xstd/gzip.hpp` and `xstd/zstd.hpp` additionally require zlib and libzstd.
+Requires a C++20 compiler. Optional CPU instructions follow the compiler's target features or are checked at runtime. On Linux, link `-latomic` when using wide atomics without the CMake target. `xstd/gzip.hpp` and `xstd/zstd.hpp` additionally require zlib and libzstd.
 
 ## Development
 
 - Formatting is enforced by `.clang-format` (clang-format >= 19); vendored files are excluded via `.clang-format-ignore`.
-- `cmake -B build -DXSTD_BUILD_CHECKS=ON && cmake --build build` compiles every public header in a single TU — the same check CI runs on Linux (GCC, Clang) and macOS.
+- `cmake -B build -DXSTD_BUILD_CHECKS=ON && cmake --build build` compiles the public headers and test programs. Run `ctest --test-dir build --output-on-failure` to execute the tests. CI covers baseline and feature-enabled x64 and ARM64 targets.
 
 ## License
 
