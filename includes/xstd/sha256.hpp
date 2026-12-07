@@ -132,7 +132,7 @@ namespace xstd {
 					for ( size_t j = 0; j != 4; j++ )
 						n |= uint32_t( block[ ( i * 4 ) + j ] ) << ( 24 - 8 * j );
 				} else {
-					n = bswapd( *( const uint32_t* ) &block[ ( i * 4 ) ] );
+					n = bswapd( load_misaligned<uint32_t>( block + i * 4 ) );
 				}
 				workspace[ i ] = n;
 			}

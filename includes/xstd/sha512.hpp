@@ -150,7 +150,7 @@ namespace xstd {
 					for ( size_t j = 0; j != 8; j++ )
 						n |= uint64_t( block[ ( i * 8 ) + j ] ) << ( 56 - 8 * j );
 				} else {
-					n = bswapq( *( const uint64_t* ) &block[ ( i * 8 ) ] );
+					n = bswapq( load_misaligned<uint64_t>( block + i * 8 ) );
 				}
 				workspace[ i ] = n;
 			}

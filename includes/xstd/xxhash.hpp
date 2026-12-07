@@ -69,7 +69,7 @@ namespace xstd {
 			len &= 15;
 			const uint8_t* p = leftover;
 			while ( len >= 4 ) {
-				uint32_t v = *( const uint32_t* ) p;
+				uint32_t v = load_misaligned<uint32_t>( p );
 				hash += v * prime_3;
 				hash = rotl( hash, 17 ) * prime_4;
 				p += 4;
@@ -144,14 +144,14 @@ namespace xstd {
 			len &= 31;
 			const uint8_t* p = leftover;
 			while ( len >= 8 ) {
-				uint64_t v = round( 0, *( const uint64_t* ) p );
+				uint64_t v = round( 0, load_misaligned<uint64_t>( p ) );
 				hash ^= v;
 				hash = rotl( hash, 27 ) * prime_1 + prime_4;
 				p += 8;
 				len -= 8;
 			}
 			if ( len >= 4 ) {
-				hash ^= uint64_t( *( const uint32_t* ) p ) * prime_1;
+				hash ^= uint64_t( load_misaligned<uint32_t>( p ) ) * prime_1;
 				hash = rotl( hash, 23 ) * prime_2 + prime_3;
 				p += 4;
 				len -= 4;
@@ -219,7 +219,7 @@ namespace xstd {
 					v = n;
 				}
 			} else {
-				data = *( const std::array<U, 4>* ) block;
+				data = load_misaligned<std::array<U, 4>>( block );
 			}
 			iv = traits::vec_round( iv, data );
 		}

@@ -13,10 +13,16 @@
 #include <xstd/sha1.hpp>
 #include <xstd/sha256.hpp>
 #include <xstd/sha512.hpp>
+#include <xstd/xxhash.hpp>
+#if AMD64_TARGET && GNU_COMPILER
+	#include <ia32.hpp>
+#endif
 
+#include <array>
 #include <cstdio>
 #include <cstdlib>
 #include <random>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -44,7 +50,7 @@ namespace {
 	// The accelerated path against the portable one, over the same bytes.
 	//
 	template<typename Portable, typename Accelerated>
-	void expect_agreement( const char* name, const std::vector<uint8_t>& data, std::mt19937_64& source ) {
+	void expect_agreement( const char* name, std::span<const uint8_t> data, std::mt19937_64& source ) {
 		Portable oracle;
 		oracle.update( data.data(), data.size() );
 
@@ -83,7 +89,7 @@ namespace {
 	}
 
 	template<typename Crc, uint32_t Rpoly>
-	void expect_crc( const char* name, const std::vector<uint8_t>& data ) {
+	void expect_crc( const char* name, std::span<const uint8_t> data ) {
 		uint32_t expected = reference_crc32<Rpoly>( data.data(), data.size() );
 		uint32_t actual   = uint32_t( Crc{}.update( data.data(), data.size() ) );
 		if ( actual != expected )
@@ -182,11 +188,15 @@ int main() {
 		//
 		expect_crc<xstd::crc32, 0xEDB88320>( "crc32", data );
 		expect_crc<xstd::crc32c, 0x82F63B78>( "crc32c", data );
+#if AMD64_TARGET && GNU_COMPILER
+		const auto expected = reference_crc32<0x82F63B78>( data.data(), data.size() );
+		const auto actual   = ia32::crc32c( data.data(), data.size() );
+		if ( actual != expected )
+			complain( "ia32::crc32c at " + std::to_string( length ) + " bytes", std::to_string( expected ), std::to_string( actual ) );
+#endif
 	}
 
-	// Unaligned starts. The bulk CRC path reads eight bytes at a time from
-	// whatever pointer it is handed, so every offset into a qword has to give
-	// the same answer as a byte-at-a-time reference.
+	// Exercise all qword offsets without copying the input into aligned storage.
 	//
 	{
 		std::vector<uint8_t> block( 1024 );
@@ -195,25 +205,38 @@ int main() {
 
 		for ( size_t offset = 0; offset != 8; offset++ ) {
 			for ( size_t length : { size_t( 0 ), size_t( 1 ), size_t( 7 ), size_t( 63 ), size_t( 64 ), size_t( 65 ), size_t( 127 ), size_t( 512 ) } ) {
-				std::vector<uint8_t> slice( block.begin() + offset, block.begin() + offset + length );
+				const auto bytes  = std::span{ block }.subspan( offset, length );
 				std::string where = "@" + std::to_string( offset );
-				expect_crc<xstd::crc32, 0xEDB88320>( ( "crc32 " + where ).c_str(), slice );
-				expect_crc<xstd::crc32c, 0x82F63B78>( ( "crc32c " + where ).c_str(), slice );
-
-				// The same bytes read in place, at a genuinely unaligned address.
-				//
-				uint32_t direct    = uint32_t( xstd::crc32{}.update( block.data() + offset, length ) );
-				uint32_t reference = reference_crc32<0xEDB88320>( block.data() + offset, length );
-				if ( direct != reference )
-					complain( "crc32 in place " + where + " length " + std::to_string( length ), std::to_string( reference ), std::to_string( direct ) );
+				expect_crc<xstd::crc32, 0xEDB88320>( ( "crc32 " + where ).c_str(), bytes );
+				expect_crc<xstd::crc32c, 0x82F63B78>( ( "crc32c " + where ).c_str(), bytes );
 			}
 		}
+	}
+
+	{
+		alignas( 8 ) std::array<uint8_t, 264> aligned{};
+		alignas( 8 ) std::array<uint8_t, 265> unaligned{};
+		for ( uint8_t& byte : aligned )
+			byte = uint8_t( source() );
+		std::ranges::copy( aligned, unaligned.begin() + 1 );
+		const auto bytes = std::span{ unaligned }.subspan( 1 );
+		expect_agreement<xstd::basic_sha<xstd::sha1_traits<false>>, xstd::sha1>( "unaligned sha1", bytes, source );
+		expect_agreement<xstd::basic_sha<xstd::sha256_traits<false>>, xstd::sha256>( "unaligned sha256", bytes, source );
+		expect_agreement<xstd::basic_sha<xstd::sha512_traits<false>>, xstd::sha512>( "unaligned sha512", bytes, source );
+		const auto check_xxh = [ & ]<typename Hash>( const char* name ) {
+			const auto expected = Hash{}.update( aligned.data(), aligned.size() ).digest();
+			const auto actual   = Hash{}.update( bytes.data(), bytes.size() ).digest();
+			if ( expected != actual )
+				complain( name, std::to_string( expected ), std::to_string( actual ) );
+		};
+		check_xxh.operator()<xstd::xxhash32>( "unaligned xxhash32" );
+		check_xxh.operator()<xstd::xxhash64>( "unaligned xxhash64" );
 	}
 
 	if ( failures ) {
 		fprintf( stderr, "%zu hash check(s) failed\n", failures );
 		return 1;
 	}
-	printf( "sha1, sha256, sha512, crc32 and crc32c agree with their references over %zu lengths\n", lengths.size() );
+	printf( "hash checks passed over %zu lengths and unaligned inputs\n", lengths.size() );
 	return 0;
 }
