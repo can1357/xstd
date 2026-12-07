@@ -389,8 +389,8 @@ namespace xstd::impl::utf::width {
 		{ 0x3000, 0x3029 }, { 0x3400, 0x4dbf }, { 0x4e00, 0x9fff }, { 0xac00, 0xd7a3 }, { 0xff01, 0xff60 },
 	};
 
-	FORCE_INLINE inline size_t wide_run_48( std::span<const uint8_t, 3 * WIDE_RUN> bytes, uint16_t ( &points )[ WIDE_RUN ] ) {
-		auto [ leads, middles, tails ] = kernel::load_utf8_3x16( bytes.data() );
+	FORCE_INLINE inline size_t wide_run_48( const uint8_t* bytes, uint16_t ( &points )[ WIDE_RUN ] ) {
+		auto [ leads, middles, tails ] = kernel::load_utf8_3x16( bytes );
 		auto continuation              = []( xvec<uint8_t, WIDE_RUN> v ) { return ( v & uint8_t( 0xc0 ) ) == uint8_t( 0x80 ); };
 		auto shaped                    = ( ( leads & uint8_t( 0xf0 ) ) == uint8_t( 0xe0 ) ) & continuation( middles ) & continuation( tails );
 		auto decoded                   = kernel::decode_utf8_3x16( leads, middles, tails );
@@ -419,10 +419,12 @@ namespace xstd::impl::utf::width {
 		return wide_run_48( padded, points );
 	}
 
-	inline size_t wide_run( std::span<const uint8_t> bytes, uint16_t ( &points )[ WIDE_RUN ] ) {
-		if ( bytes.size() >= 3 * WIDE_RUN )
-			return wide_run_48( bytes.first<3 * WIDE_RUN>(), points );
-		return wide_run_short( bytes, points );
+	// Pass the address separately so GCC 14's AArch64 ld3 lowering doesn't
+	// use a subregister of the packed span as the memory operand.
+	inline size_t wide_run( const uint8_t* bytes, size_t size, uint16_t ( &points )[ WIDE_RUN ] ) {
+		if ( size >= 3 * WIDE_RUN )
+			return wide_run_48( bytes, points );
+		return wide_run_short( { bytes, size }, points );
 	}
 }
 
@@ -615,5 +617,5 @@ namespace xstd {
 
 	// Decode the leading simple two-cell, three-byte characters into points.
 	// A malformed sequence or any other character ends the run.
-	inline size_t utf8_wide_run( std::span<const uint8_t> bytes, uint16_t ( &points )[ utf8_wide_run_max ] ) { return impl::utf::width::wide_run( bytes, points ); }
+	FORCE_INLINE inline size_t utf8_wide_run( std::span<const uint8_t> bytes, uint16_t ( &points )[ utf8_wide_run_max ] ) { return impl::utf::width::wide_run( bytes.data(), bytes.size(), points ); }
 }
