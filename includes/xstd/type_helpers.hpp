@@ -819,13 +819,8 @@ namespace xstd {
 	#define __XSTD_BITCAST_CXPR constexpr
 	template<TriviallyCopyable To, TriviallyCopyable From> requires ( sizeof( To ) == sizeof( From ) )
 	FORCE_INLINE inline constexpr To bit_cast( const From& src ) noexcept {
-		if ( !std::is_constant_evaluated() )
-			return *( const To* ) &src;
-	#if __has_builtin( __builtin_bit_cast ) || ( HAS_MS_EXTENSIONS && _MSC_VER >= 1926 )
+		// No pointer pun: `From` may be less aligned than `To` (e.g. the byte buffer in load_misaligned).
 		return __builtin_bit_cast( To, src );
-	#else
-		return std::bit_cast<To>( src );
-	#endif
 	}
 #else
 	#define __XSTD_BITCAST_CXPR
