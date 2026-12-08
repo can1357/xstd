@@ -462,17 +462,17 @@ namespace xstd {
 		// PEB.BeingDebugged at [[TEB + 0x60] + 0x02]; the loads stay volatile so a debugger attaching
 		// after the first call is still observed.
 		#if AMD64_TARGET && HAS_MS_EXTENSIONS
-			auto* peb = reinterpret_cast<const volatile uint8_t*>( __readgsqword( 0x60 ) );
+		auto* peb = reinterpret_cast<const volatile uint8_t*>( __readgsqword( 0x60 ) );
 		#elif AMD64_TARGET
-			uintptr_t teb;
-			asm volatile( "movq %%gs:0x60, %0" : "=r"( teb ) );
-			auto* peb = reinterpret_cast<const volatile uint8_t*>( teb );
+		uintptr_t teb;
+		asm volatile( "movq %%gs:0x60, %0" : "=r"( teb ) );
+		auto* peb = reinterpret_cast<const volatile uint8_t*>( teb );
 		#elif HAS_MS_EXTENSIONS  // ARM64 with the Microsoft toolchain.
-			auto* peb = reinterpret_cast<const volatile uint8_t*>( __readx18qword( 0x60 ) );
+		auto* peb = reinterpret_cast<const volatile uint8_t*>( __readx18qword( 0x60 ) );
 		#else                    // ARM64 with a GNU-compatible toolchain.
-			uintptr_t teb;
-			asm volatile( "ldr %0, [x18, #0x60]" : "=r"( teb ) );
-			auto* peb = reinterpret_cast<const volatile uint8_t*>( teb );
+		uintptr_t teb;
+		asm volatile( "ldr %0, [x18, #0x60]" : "=r"( teb ) );
+		auto* peb = reinterpret_cast<const volatile uint8_t*>( teb );
 		#endif
 		return peb[ 0x02 ] != 0;
 	#else
