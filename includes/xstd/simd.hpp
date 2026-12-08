@@ -93,8 +93,11 @@ namespace xstd::simd {
 					return lanes;
 			}
 		};
-		template<size_t B> using signed_lane                       = std::conditional_t<B == 1, int8_t, std::conditional_t<B == 2, int16_t, std::conditional_t<B == 4, int32_t, int64_t>>>;
-		template<class F, class T> inline constexpr bool preserves = [] {
+		template<size_t B> using signed_lane = std::conditional_t<B == 1, int8_t, std::conditional_t<B == 2, int16_t, std::conditional_t<B == 4, int32_t, int64_t>>>;
+		// Traits are spelled as consteval functions: NVCC's front end misevaluates
+		// immediately-invoked lambdas in concept and variable template initializers.
+		//
+		template<class F, class T> consteval bool is_preserving() {
 			if constexpr ( std::same_as<F, T> )
 				return true;
 			else if constexpr ( std::is_arithmetic_v<F> && std::is_arithmetic_v<T> ) {
@@ -104,9 +107,10 @@ namespace xstd::simd {
 					   ( A::is_integer ? B::is_integer || B::max_exponent > A::digits : !B::is_integer && A::max_exponent <= B::max_exponent && A::min_exponent >= B::min_exponent );
 			} else
 				return false;
-		}();
-		template<class U> concept constant_like       = requires { typename std::integral_constant<std::remove_cv_t<decltype( U::value )>, U::value>; } && std::convertible_to<U, decltype( U::value )>;
-		template<class U, class T> concept broadcasts = [] {
+		}
+		template<class F, class T> inline constexpr bool preserves = is_preserving<F, T>();
+		template<class U> concept constant_like                    = requires { typename std::integral_constant<std::remove_cv_t<decltype( U::value )>, U::value>; } && std::convertible_to<U, decltype( U::value )>;
+		template<class U, class T> consteval bool is_broadcastable() {
 			using F = std::remove_cvref_t<U>;
 			if constexpr ( constant_like<F> )
 				return requires { T{ F::value }; };
@@ -114,7 +118,8 @@ namespace xstd::simd {
 				return preserves<F, T>;
 			else
 				return std::convertible_to<U, T>;
-		}();
+		}
+		template<class U, class T> concept broadcasts = is_broadcastable<U, T>();
 		template<class T, class F, size_t... I>
 		FORCE_INLINE constexpr std::array<T, sizeof...( I )> generate( F&& f, std::index_sequence<I...> ) {
 			return { static_cast<T>( f( std::integral_constant<int, int( I )>{} ) )... };
@@ -252,13 +257,8 @@ namespace xstd::simd {
 		template<class V> concept integral_vector                              = vector<V> && std::integral<typename V::value_type>;
 		template<class R> concept contiguous                                   = std::ranges::contiguous_range<R> && std::ranges::sized_range<R>;
 		template<class F, class T> concept generator                           = requires( F& f ) { static_cast<T>( f( std::integral_constant<int, 0>{} ) ); };
-		template<class F, class T> inline constexpr bool compatible_generator  = [] {
-			if constexpr ( generator<F, T> )
-				return broadcasts<decltype( std::declval<F&>()( std::integral_constant<int, 0>{} ) ), T>;
-			else
-				return false;
-		}();
-		template<class U, class T, class... F> concept transferable = element<U> && requires( U x ) { static_cast<T>( x ); } && ( preserves<U, T> || ( std::same_as<F, convert_flag> || ... ) );
+		template<class F, class T> concept compatible_generator                = generator<F, T> && broadcasts<std::invoke_result_t<F&, std::integral_constant<int, 0>>, T>;
+		template<class U, class T, class... F> concept transferable            = element<U> && requires( U x ) { static_cast<T>( x ); } && ( preserves<U, T> || ( std::same_as<F, convert_flag> || ... ) );
 	}
 
 	// A vector stores arithmetic values; comparisons produce its corresponding mask.
