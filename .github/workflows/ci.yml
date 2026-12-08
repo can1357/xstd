@@ -8,7 +8,7 @@ jobs:
   format:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - run: pipx install clang-format==23.1.5
       - name: clang-format check
         run: git ls-files 'includes/**/*.hpp' 'includes/**/*.h' | xargs clang-format --dry-run -Werror
@@ -18,7 +18,7 @@ jobs:
     runs-on: ubuntu-24.04
     container: nvidia/cuda:13.0.2-devel-ubuntu24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: install host build tools
         run: apt-get update && apt-get install -y --no-install-recommends cmake g++-13
       - name: configure
@@ -34,7 +34,7 @@ jobs:
     runs-on: ubuntu-24.04
     container: gcc:16
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: install cmake
         run: apt-get update && apt-get install -y --no-install-recommends cmake
       - name: configure
@@ -60,7 +60,7 @@ jobs:
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: configure
         run: >-
           cmake -B build -DXSTD_BUILD_CHECKS=ON
