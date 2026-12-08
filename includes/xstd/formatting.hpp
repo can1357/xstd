@@ -357,6 +357,25 @@ namespace xstd::fmt {
 		//
 		else if constexpr ( Tiable<base_type> ) {
 			return as_string( make_mutable( x ).tie() );
+		} else if constexpr ( AutoTiable<std::remove_reference_t<T>> ) {
+			return std::apply(
+				[]( const auto&... members ) {
+					if constexpr ( ( StringConvertible<decltype( members )> && ... ) ) {
+#if HAS_REFLECTION
+						std::string result = "{";
+						if constexpr ( sizeof...( members ) ) {
+							constexpr auto names = tied_member_names<base_type>();
+							size_t i             = 0;
+							( result.append( i == 0 ? "" : ", " ).append( names[ i++ ] ).append( ": " ).append( as_string( members ) ), ... );
+						}
+						result += '}';
+						return result;
+#else
+						return as_string( members... );
+#endif
+					}
+				},
+				tie_members( x ) );
 		} else {
 			return;  // void
 		}

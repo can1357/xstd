@@ -106,6 +106,11 @@ namespace xstd {
 			//
 			else if constexpr ( StdHashable<T> ) {
 				out.add_bytes( std::hash<T>{}( value ) );
+			}
+			// Only use aggregate members when no existing hash path applies.
+			//
+			else if constexpr ( AutoTiable<T> ) {
+				std::apply( [ & ]( const auto&... elements ) { extend_hash<H>( out, elements... ); }, tie_members( value ) );
 			} else {
 				static_assert( sizeof( T ) == -1, "Type is not hashable." );
 			}

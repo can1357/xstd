@@ -698,6 +698,103 @@ namespace xstd {
 	//
 	template<typename T> concept Tiable = requires( T& x ) { x.tie(); };
 
+// Structured binding packs are enabled only in C++26 mode, even when advertised as an extension.
+#if __cplusplus > 202302L && defined( __cpp_structured_bindings ) && __cpp_structured_bindings >= 202411L
+	#define HAS_STRUCTURED_BINDING_PACKS 1
+#else
+	#define HAS_STRUCTURED_BINDING_PACKS 0
+#endif
+
+	namespace impl {
+#if HAS_REFLECTION || HAS_STRUCTURED_BINDING_PACKS
+		template<typename T> concept AggregateTieCandidate = std::is_class_v<T> && requires { sizeof( T ); } && Aggregate<T> && std::is_standard_layout_v<T> && !requires { std::tuple_size<T>::value; };
+#endif
+
+#if HAS_REFLECTION
+		consteval std::optional<std::vector<std::meta::info>> reflected_tie_members( std::meta::info type ) {
+			constexpr auto context = std::meta::access_context::unprivileged();
+			constexpr auto all     = std::meta::access_context::unchecked();
+			auto members           = std::meta::nonstatic_data_members_of( type, all );
+			for ( auto member : members ) {
+				const auto member_type = std::meta::type_of( member );
+				if ( !std::meta::is_accessible( member, context ) || !std::meta::has_identifier( member ) || std::meta::is_bit_field( member ) || std::meta::is_union_type( member_type ) || std::meta::is_array_type( member_type ) )
+					return std::nullopt;
+			}
+			// A standard-layout class declares all its fields in a single class, possibly a base.
+			for ( auto base : std::meta::bases_of( type, all ) ) {
+				if ( !std::meta::is_accessible( base, context ) )
+					return std::nullopt;
+				auto inherited = reflected_tie_members( std::meta::type_of( base ) );
+				if ( !inherited )
+					return std::nullopt;
+				if ( !inherited->empty() )
+					members = std::move( *inherited );
+			}
+			return members;
+		}
+
+		template<typename T>
+		inline constexpr auto tied_members = []() consteval -> std::optional<std::span<const std::meta::info>> {
+			auto members = reflected_tie_members( ^^T );
+			if ( !members )
+				return std::nullopt;
+			return std::define_static_array( *members );
+		}();
+
+		template<AggregateTieCandidate T>
+		consteval bool can_tie_aggregate() {
+			return tied_members<T>.has_value();
+		}
+#elif HAS_STRUCTURED_BINDING_PACKS
+		template<AggregateTieCandidate T>
+		consteval bool can_tie_aggregate() {
+			using supported = decltype( []( T& value ) {
+				// Decomposition itself is not substitution-friendly: e.g. an anonymous union or inaccessible inherited members can diagnose here.
+				auto& [... members ] = value;
+				return std::bool_constant<( ( !Array<decltype( members )> && !std::is_union_v<decltype( members )> && requires { __builtin_addressof( members ); } ) && ... )>{};
+			}( std::declval<T&>() ) );
+			return supported::value;
+		}
+#endif
+	}
+
+	// Standard-layout aggregates with addressable member bindings and no array or union members.
+#if HAS_REFLECTION || HAS_STRUCTURED_BINDING_PACKS
+	template<typename T> concept AutoTiable = !Tiable<std::remove_cv_t<T>> && !std::is_volatile_v<T> && impl::AggregateTieCandidate<std::remove_cv_t<T>> && impl::can_tie_aggregate<std::remove_cv_t<T>>();
+#else
+	template<typename T> concept AutoTiable = false;
+#endif
+
+	// Ties an object using its explicit tie() or its aggregate members in declaration order.
+	template<typename T> requires ( Tiable<T> || AutoTiable<T> )
+	constexpr decltype( auto ) tie_members( T& value ) {
+		if constexpr ( Tiable<T> ) {
+			return value.tie();
+		}
+#if HAS_REFLECTION
+		else {
+			constexpr auto members = *impl::tied_members<std::remove_cv_t<T>>;
+			return [ &value ]<size_t... I>( std::index_sequence<I...> ) { return std::tie( value.[:( *impl::tied_members<std::remove_cv_t<T>> ) [I]:]... ); }( std::make_index_sequence<members.size()>{} );
+		}
+#elif HAS_STRUCTURED_BINDING_PACKS
+		else {
+			auto& [... members ] = value;
+			return std::tie( members... );
+		}
+#endif
+	}
+
+#if HAS_REFLECTION
+	// Returns the names of automatically tied members in declaration order.
+	template<AutoTiable T>
+	constexpr auto tied_member_names() {
+		constexpr auto members = *impl::tied_members<std::remove_cv_t<T>>;
+		return []<size_t... I>( std::index_sequence<I...> ) {
+			return std::array<std::string_view, sizeof...( I )>{ std::meta::identifier_of( ( *impl::tied_members<std::remove_cv_t<T>> ) [I] )... };
+		}( std::make_index_sequence<members.size()>{} );
+	}
+#endif
+
 	// Constructs a static constant given the type and parameters, returns a reference to it.
 	//
 	namespace impl {
@@ -1503,18 +1600,26 @@ namespace xstd {
 	template<typename T>
 	using rvalue_initializer_list = std::initializer_list<rvalue_wrap<T>>;
 
-	// Tiable comperators.
+	// Compares explicit or aggregate member ties for equality.
 	//
 	struct tie_equal_to {
 		template<typename T>
 		bool operator()( const T& a, const T& b ) const noexcept {
-			return make_mutable( a ).tie() == make_mutable( b ).tie();
+			if constexpr ( Tiable<T> )
+				return tie_members( make_mutable( a ) ) == tie_members( make_mutable( b ) );
+			else
+				return tie_members( a ) == tie_members( b );
 		}
 	};
+	// Compares explicit or aggregate member ties lexicographically.
+	//
 	struct tie_less_than {
 		template<typename T>
 		bool operator()( const T& a, const T& b ) const noexcept {
-			return make_mutable( a ).tie() < make_mutable( b ).tie();
+			if constexpr ( Tiable<T> )
+				return tie_members( make_mutable( a ) ) < tie_members( make_mutable( b ) );
+			else
+				return tie_members( a ) < tie_members( b );
 		}
 	};
 

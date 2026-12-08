@@ -180,9 +180,18 @@ namespace xstd {
 	template<typename T> concept CustomSerializable   = requires( const T& x ) { x.serialize( std::declval<serialization&>() ); };
 	template<typename T> concept CustomDeserializable = requires { T::deserialize( std::declval<serialization&>() ); };
 
-	// If none fits, type is considered default serialized.
+	namespace impl {
+#if HAS_REFLECTION || HAS_STRUCTURED_BINDING_PACKS
+		template<typename T> concept AutoSerialized =
+			requires { T{}; } && !TrivialForSerialization<T> && !Iterable<T> && !Tuple<T> && !Atomic<T> && !Variant<T> && !Optional<T> && !CustomSerializable<T> && !CustomDeserializable<T> && MoveAssignable<T> && AutoTiable<T>;
+#else
+		template<typename T> concept AutoSerialized = false;
+#endif
+	}
+
+	// Default serializers retain precedence over automatically tied members.
 	//
-	template<typename T> concept DefaultSerialized = !( Tiable<T> || CustomSerializable<T> || CustomDeserializable<T> );
+	template<typename T> concept DefaultSerialized = !( Tiable<T> || CustomSerializable<T> || CustomDeserializable<T> || impl::AutoSerialized<T> );
 
 	// Serialization context.
 	//
@@ -643,12 +652,12 @@ namespace xstd {
 	//
 	template<>
 	struct serializer<version_bump_t> {};
-	template<Tiable O>
+	template<typename O> requires ( Tiable<O> || impl::AutoSerialized<O> )
 	struct serializer<O> {
-		using T = decltype( std::declval<O&>().tie() );
+		using T = decltype( tie_members( std::declval<O&>() ) );
 
 		static void apply( serialization& ctx, const O& value ) {
-			auto tied = const_cast<O&>( value ).tie();
+			auto tied = tie_members( const_cast<O&>( value ) );
 			if constexpr ( std::tuple_size_v<T> != 0 ) {
 				make_constant_series<std::tuple_size_v<T>>( [ & ]<auto N>( const_tag<N> ) {
 					if constexpr ( std::is_same_v<std::decay_t<std::tuple_element_t<N, T>>, version_bump_t> ) {
@@ -660,7 +669,7 @@ namespace xstd {
 			}
 		}
 		static void reflect( O& value, serialization& ctx ) {
-			auto tied = value.tie();
+			auto tied = tie_members( value );
 			if constexpr ( std::tuple_size_v<T> != 0 ) {
 				make_constant_search<std::tuple_size_v<T>>( [ & ]<auto N>( const_tag<N> ) {
 					auto& value = std::get<N>( tied );
