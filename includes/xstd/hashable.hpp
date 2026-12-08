@@ -3,6 +3,7 @@
 #include <variant>
 #include <optional>
 #include "intrinsics.hpp"
+#include "object_representation.hpp"
 #include "type_helpers.hpp"
 #include "formatting.hpp"
 #include "fnv.hpp"
@@ -87,6 +88,18 @@ namespace xstd {
 			// If trivial type:
 			//
 			else if constexpr ( TriviallyCopyable<T> ) {
+#if HAS_REFLECTION
+				if constexpr ( impl::object_representation<T>::has_padding ) {
+					if ( !std::is_constant_evaluated() ) {
+						const auto bytes = impl::object_representation<T>::without_padding( value );
+						if constexpr ( requires { out.add_bytes( bytes.data(), bytes.size() ); } )
+							out.add_bytes( bytes.data(), bytes.size() );
+						else
+							out.add_bytes( bytes );
+						return;
+					}
+				}
+#endif
 				out.add_bytes( value );
 			}
 			// If hashable using std::hash<>, redirect.

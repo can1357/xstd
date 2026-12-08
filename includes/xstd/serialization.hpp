@@ -11,6 +11,7 @@
 #include "bitwise.hpp"
 #include "hashable.hpp"
 #include "narrow_cast.hpp"
+#include "object_representation.hpp"
 
 namespace xstd {
 	template<typename T> concept TrivialForSerialization = TriviallyCopyable<T> && TriviallyDestructable<T> && DefaultConstructible<T> && TriviallyCopyAssignable<T> && !Tuple<T>;
@@ -395,7 +396,15 @@ namespace xstd {
 	//
 	template<TrivialForSerialization T> requires ( DefaultSerialized<T> && !Integral<T> )
 	struct serializer<T> {
-		static void apply( serialization& ctx, const T& value ) { ctx.write( &value, sizeof( T ) ); }
+		static void apply( serialization& ctx, const T& value ) {
+#if HAS_REFLECTION
+			if constexpr ( impl::object_representation<T>::has_padding ) {
+				const auto bytes = impl::object_representation<T>::without_padding( value );
+				ctx.write( bytes.data(), bytes.size() );
+			} else
+#endif
+				ctx.write( &value, sizeof( T ) );
+		}
 		static T reflect( serialization& ctx ) {
 			std::remove_const_t<T> value;
 			ctx.read( &value, sizeof( T ) );
