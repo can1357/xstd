@@ -83,12 +83,12 @@ namespace xstd::simd {
 			FORCE_INLINE constexpr array as_array() const {
 				if constexpr ( detail::native<T, N> )
 					if ( !std::is_constant_evaluated() )
-						return std::bit_cast<array>( *this );
+						return xstd::bit_cast<array>( *this );
 				return lanes;
 			}
 			FORCE_INLINE constexpr register_type reg() const {
 				if constexpr ( detail::native<T, N> )
-					return std::bit_cast<register_type>( *this );
+					return xstd::bit_cast<register_type>( *this );
 				else
 					return lanes;
 			}
@@ -329,7 +329,7 @@ namespace xstd::simd {
 			const auto indices = std::make_index_sequence<N>{};
 			if constexpr ( detail::native<T, N> ) {
 				if ( !std::is_constant_evaluated() ) {
-					data = storage( [ & ]<size_t... I>( std::index_sequence<I...> ) { return register_type{ static_cast<T>( gen( std::integral_constant<int, int( I )>{} ) )... }; }( indices ), std::in_place );
+					data = storage( [ & ]<size_t... I>( std::index_sequence<I...> ) FORCE_INLINE { return register_type{ static_cast<T>( gen( std::integral_constant<int, int( I )>{} ) )... }; }( indices ), std::in_place );
 					return;
 				}
 			}
@@ -425,7 +425,7 @@ namespace xstd::simd {
 		}
 	#define XSTD_SIMD_BINARY( OP, ASSIGN, CONSTRAINT )                                                                                                                                                                                         \
 		FORCE_INLINE friend constexpr basic_vec operator OP( const basic_vec& a, const basic_vec& b ) noexcept CONSTRAINT {                                                                                                                    \
-			return zip( a, b, []( auto x, auto y ) { return x OP y; } );                                                                                                                                                                       \
+			return zip( a, b, []( auto x, auto y ) FORCE_INLINE { return x OP y; } );                                                                                                                                                          \
 		}                                                                                                                                                                                                                                      \
 		FORCE_INLINE friend constexpr basic_vec& operator ASSIGN( basic_vec& a, const basic_vec& b ) noexcept CONSTRAINT { return a = a OP b; }
 		XSTD_SIMD_BINARY( +, +=, )
@@ -459,7 +459,7 @@ namespace xstd::simd {
 			if constexpr ( detail::native<T, N> )                                                                                                                                                                                              \
 				if ( !std::is_constant_evaluated() ) {                                                                                                                                                                                         \
 					using S = detail::register_t<detail::signed_lane<sizeof( T )>, N>;                                                                                                                                                         \
-					return detail::access::from_reg<mask_type>( std::bit_cast<S>( a.reg() OP b.reg() ) );                                                                                                                                      \
+					return detail::access::from_reg<mask_type>( xstd::bit_cast<S>( a.reg() OP b.reg() ) );                                                                                                                                     \
 				}                                                                                                                                                                                                                              \
 			return mask_type( [ & ]( auto i ) { return a.data[ i ] OP b.data[ i ]; } );                                                                                                                                                        \
 		}
@@ -475,8 +475,8 @@ namespace xstd::simd {
 				if ( !std::is_constant_evaluated() ) {
 					using S   = detail::register_t<detail::signed_lane<sizeof( T )>, N>;
 					auto bits = detail::access::reg( k );
-					auto as = std::bit_cast<S>( a.reg() ), bs = std::bit_cast<S>( b.reg() );
-					return basic_vec( std::bit_cast<register_type>( ( as & bits ) | ( bs & ~bits ) ), std::in_place );
+					auto as = xstd::bit_cast<S>( a.reg() ), bs = xstd::bit_cast<S>( b.reg() );
+					return basic_vec( xstd::bit_cast<register_type>( ( as & bits ) | ( bs & ~bits ) ), std::in_place );
 				}
 			return basic_vec( [ & ]( auto i ) { return k[ i ] ? a[ i ] : b[ i ]; } );
 		}
@@ -898,7 +898,7 @@ namespace xstd::simd {
 	#if ARM64_TARGET
 				if constexpr ( N == 8 ) {
 					const auto positions = vreinterpret_u8_u64( vcreate_u64( 0x8040201008040201ull ) );
-					const auto sign      = vclt_s8( std::bit_cast<int8x8_t>( input ), vdup_n_s8( 0 ) );
+					const auto sign      = vclt_s8( xstd::bit_cast<int8x8_t>( input ), vdup_n_s8( 0 ) );
 					return vaddv_u8( vand_u8( sign, positions ) );
 				} else if constexpr ( N >= 16 ) {
 					const auto positions = vreinterpretq_u8_u64( vdupq_n_u64( 0x8040201008040201ull ) );
@@ -922,31 +922,31 @@ namespace xstd::simd {
 	#elif AMD64_TARGET
 		#if MS_COMPILER
 				if constexpr ( N == 16 )
-					return uint16_t( _mm_movemask_epi8( std::bit_cast<__m128i>( input ) ) );
+					return uint16_t( _mm_movemask_epi8( xstd::bit_cast<__m128i>( input ) ) );
 			#if defined( __AVX2__ )
 				if constexpr ( N == 32 )
-					return uint32_t( _mm256_movemask_epi8( std::bit_cast<__m256i>( input ) ) );
+					return uint32_t( _mm256_movemask_epi8( xstd::bit_cast<__m256i>( input ) ) );
 			#endif
 		#else
 			#if __has_builtin( __builtin_ia32_pmovmskb128 )
 				if constexpr ( N == 16 )
-					return uint16_t( __builtin_ia32_pmovmskb128( std::bit_cast<__v16qi>( input ) ) );
+					return uint16_t( __builtin_ia32_pmovmskb128( xstd::bit_cast<__v16qi>( input ) ) );
 			#endif
 			#if defined( __AVX2__ ) && __has_builtin( __builtin_ia32_pmovmskb256 )
 				if constexpr ( N == 32 )
-					return uint32_t( __builtin_ia32_pmovmskb256( std::bit_cast<__v32qi>( input ) ) );
+					return uint32_t( __builtin_ia32_pmovmskb256( xstd::bit_cast<__v32qi>( input ) ) );
 			#endif
 		#endif
 		#if CLANG_COMPILER
 				if constexpr ( N >= 8 ) {
 					using packed_mask = bool __attribute__( ( ext_vector_type( N ) ) );
 					using bits_type   = convert_uint_t<std::array<char, N / 8>>;
-					return std::bit_cast<bits_type>( __builtin_convertvector( input < T( 0 ), packed_mask ) );
+					return xstd::bit_cast<bits_type>( __builtin_convertvector( input < T( 0 ), packed_mask ) );
 				}
 		#endif
 	#endif
 			}
-			return register_sign_bits<T, N>( std::bit_cast<std::array<T, N>>( input ) );
+			return register_sign_bits<T, N>( xstd::bit_cast<std::array<T, N>>( input ) );
 		}
 		template<class Op, class T> concept reduction_op = requires( const Op& op, const vec<T, 1>& x ) {
 			{ op( x, x ) } -> std::same_as<vec<T, 1>>;
@@ -996,7 +996,7 @@ namespace xstd::simd {
 	#elif ARM64_TARGET
 			if constexpr ( detail::has_register<K> && sizeof( S ) * K::size() >= 16 ) {
 				if constexpr ( sizeof( S ) * K::size() == 16 )
-					return vmaxvq_u8( std::bit_cast<uint8x16_t>( detail::access::reg( k ) ) ) == 0;
+					return vmaxvq_u8( xstd::bit_cast<uint8x16_t>( detail::access::reg( k ) ) ) == 0;
 				else {
 					constexpr auto half = K::size() / 2;
 					return none_of( permute<half>( k, []( int i ) { return i; } ) | permute<half>( k, []( int i ) { return i + half; } ) );
@@ -1064,7 +1064,7 @@ namespace xstd::simd {
 	#elif ARM64_TARGET
 		if constexpr ( detail::has_register<basic_vec<T, A>> && std::same_as<T, uint16_t> && basic_vec<T, A>::size() == 8 )
 			if ( !std::is_constant_evaluated() )
-				return vminvq_u16( std::bit_cast<uint16x8_t>( detail::access::reg( v ) ) );
+				return vminvq_u16( xstd::bit_cast<uint16x8_t>( detail::access::reg( v ) ) );
 	#endif
 		return detail::reduce_lanes( v, []( T a, T b ) { return ( std::min ) ( a, b ); } );
 	}
@@ -1079,11 +1079,11 @@ namespace xstd::simd {
 			if ( !std::is_constant_evaluated() ) {
 				const auto reg = detail::access::reg( v );
 				if constexpr ( std::same_as<T, uint8_t> )
-					return vmaxvq_u8( std::bit_cast<uint8x16_t>( reg ) );
+					return vmaxvq_u8( xstd::bit_cast<uint8x16_t>( reg ) );
 				if constexpr ( std::same_as<T, uint16_t> )
-					return vmaxvq_u16( std::bit_cast<uint16x8_t>( reg ) );
+					return vmaxvq_u16( xstd::bit_cast<uint16x8_t>( reg ) );
 				if constexpr ( std::same_as<T, uint32_t> )
-					return vmaxvq_u32( std::bit_cast<uint32x4_t>( reg ) );
+					return vmaxvq_u32( xstd::bit_cast<uint32x4_t>( reg ) );
 			}
 		}
 	#endif
@@ -1223,10 +1223,9 @@ namespace xstd::simd {
 			if ( !std::is_constant_evaluated() ) {
 				using R          = detail::register_t<T, V::size()>;
 				using Bytes      = detail::register_t<uint8_t, V::size() * sizeof( T )>;
-				const auto bytes = std::bit_cast<Bytes>( detail::access::reg( v ) );
-				return [ & ]<size_t... I>( std::index_sequence<I...> ) {
-					return detail::access::from_reg<V>( std::bit_cast<R>( __builtin_shufflevector( bytes, bytes, int( I ^ ( sizeof( T ) - 1 ) )... ) ) );
-				}( std::make_index_sequence<V::size() * sizeof( T )>{} );
+				const auto bytes = xstd::bit_cast<Bytes>( detail::access::reg( v ) );
+				const auto swap  = [ & ]<size_t... I>( std::index_sequence<I...> ) FORCE_INLINE { return detail::access::from_reg<V>( xstd::bit_cast<R>( __builtin_shufflevector( bytes, bytes, int( I ^ ( sizeof( T ) - 1 ) )... ) ) ); };
+				return swap( std::make_index_sequence<V::size() * sizeof( T )>{} );
 			}
 		}
 	#endif
@@ -1583,12 +1582,12 @@ namespace xstd {
 #if !defined( __cpp_lib_simd )
 		if constexpr ( simd::detail::has_register<V> )
 			if ( !std::is_constant_evaluated() )
-				return std::bit_cast<R>( simd::detail::access::reg( v ) );
-		return std::bit_cast<R>( simd::detail::access::lanes( v ) );
+				return xstd::bit_cast<R>( simd::detail::access::reg( v ) );
+		return xstd::bit_cast<R>( simd::detail::access::lanes( v ) );
 #else
 		std::array<typename V::value_type, V::size()> lanes;
 		simd::unchecked_store( v, lanes );
-		return std::bit_cast<R>( lanes );
+		return xstd::bit_cast<R>( lanes );
 #endif
 	}
 
@@ -1602,11 +1601,11 @@ namespace xstd {
 		if constexpr ( simd::detail::has_register<V> ) {
 			if ( !std::is_constant_evaluated() ) {
 				using reg = simd::detail::register_t<typename V::value_type, V::size()>;
-				return simd::detail::access::from_reg<V>( std::bit_cast<reg>( r ) );
+				return simd::detail::access::from_reg<V>( xstd::bit_cast<reg>( r ) );
 			}
 		}
 #endif
-		return simd::unchecked_load<V>( std::bit_cast<lanes>( r ) );
+		return simd::unchecked_load<V>( xstd::bit_cast<lanes>( r ) );
 	}
 
 	// Reinterpret the lane bytes without changing their order or representation.
