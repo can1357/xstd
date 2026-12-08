@@ -277,7 +277,7 @@ namespace xstd {
 	// Helper to get the promise from a coroutine handle.
 	//
 	template<typename Promise>
-	FORCE_INLINE static Promise& get_promise( coroutine_handle<> hnd ) {
+	FORCE_INLINE inline static Promise& get_promise( coroutine_handle<> hnd ) {
 		return coroutine_handle<Promise>::from_address( hnd.address() ).promise();
 	}
 
@@ -285,14 +285,14 @@ namespace xstd {
 	//
 #if CLANG_COMPILER
 	// Clang:
-	FORCE_INLINE static coroutine_handle<> this_coroutine( void* adr = __builtin_coro_frame() ) { return coroutine_handle<>::from_address( adr ); }
+	FORCE_INLINE inline static coroutine_handle<> this_coroutine( void* adr = __builtin_coro_frame() ) { return coroutine_handle<>::from_address( adr ); }
 #else
 	// Not implemented.
-	FORCE_INLINE static coroutine_handle<> this_coroutine( void* adr = nullptr );
+	FORCE_INLINE inline static coroutine_handle<> this_coroutine( void* adr = nullptr );
 #endif
 
 	template<typename C, typename Promise = typename coroutine_traits<C>::promise_type>
-	FORCE_INLINE static Promise& this_promise( coroutine_handle<> h = this_coroutine() ) {
+	FORCE_INLINE inline static Promise& this_promise( coroutine_handle<> h = this_coroutine() ) {
 		return get_promise<Promise>( h );
 	}
 };

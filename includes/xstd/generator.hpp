@@ -23,7 +23,7 @@ namespace xstd {
 			}
 			generator get_return_object() { return *this; }
 			suspend_always initial_suspend() { return {}; }
-			suspend_always final_suspend() noexcept {}
+			suspend_always final_suspend() noexcept { return {}; }
 			void return_void() {}
 			XSTDC_UNHANDLED_RETHROW;
 		};

@@ -65,7 +65,7 @@ namespace xstd::ws {
 	// Networked packet header.
 	//
 	struct net_header {
-		opcode op : 4;
+		uint8_t op : 4;
 		uint8_t rsvd : 3;
 		uint8_t fin : 1;
 
@@ -166,7 +166,7 @@ namespace xstd::ws {
 			// Read and skip the header.
 			//
 			net_header net = buffer.shift_as<net_header>();
-			op             = net.op;
+			op             = opcode( net.op );
 			finished       = net.fin;
 
 			if ( net.length == length_extend_u16 ) {
@@ -203,7 +203,7 @@ namespace xstd::ws {
 			dassert( this->op < opcode::maximum );
 			dassert( !this->is_control_frame() || this->finished );
 
-			net_header net = { .op = this->op, .rsvd = 0, .fin = this->finished, .masked = this->mask_key != 0 };
+			net_header net = { .op = uint8_t( this->op ), .rsvd = 0, .fin = this->finished, .masked = this->mask_key != 0 };
 			if ( this->length > UINT16_MAX ) {
 				net.length = length_extend_u64;
 				buffer.emplace_back_as<net_header>( net );

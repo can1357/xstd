@@ -408,18 +408,18 @@ namespace xstd::fmt {
 	// nprintf wrapper.
 	//
 	template<typename... T>
-	FORCE_INLINE static int nsprintf( char* o, size_t n, const char* f, T... args ) {
+	FORCE_INLINE inline static int nsprintf( char* o, size_t n, const char* f, T... args ) {
 		return snprintf( o, n, f, args... );
 	}
 	template<typename... T>
-	FORCE_INLINE static int nsprintf( wchar_t* o, size_t n, const wchar_t* f, T... args ) {
+	FORCE_INLINE inline static int nsprintf( wchar_t* o, size_t n, const wchar_t* f, T... args ) {
 		return swprintf( o, n, f, args... );
 	}
 
 	// Returns a formatted string.
 	//
 	template<typename C, typename... Tx>
-	FORCE_INLINE static std::basic_string_view<C> into( std::span<C> buffer, const C* fmt_str, Tx&&... ps ) {
+	FORCE_INLINE inline static std::basic_string_view<C> into( std::span<C> buffer, const C* fmt_str, Tx&&... ps ) {
 		using char_traits = std::char_traits<C>;
 
 		if constexpr ( sizeof...( Tx ) > 0 ) {
@@ -439,11 +439,11 @@ namespace xstd::fmt {
 		}
 	}
 	template<typename C, size_t N, typename... Tx>
-	FORCE_INLINE static std::basic_string_view<C> into( C ( &buffer )[ N ], const C* fmt_str, Tx&&... ps ) {
+	FORCE_INLINE inline static std::basic_string_view<C> into( C ( &buffer )[ N ], const C* fmt_str, Tx&&... ps ) {
 		return into( std::span{ &buffer[ 0 ], N }, fmt_str, std::forward<Tx>( ps )... );
 	}
 	template<typename C, typename F, typename... Tx> requires Invocable<F, C*, size_t>
-	FORCE_INLINE static std::basic_string_view<C> into( F&& allocator, const C* fmt_str, Tx&&... ps ) {
+	FORCE_INLINE inline static std::basic_string_view<C> into( F&& allocator, const C* fmt_str, Tx&&... ps ) {
 		using char_traits = std::char_traits<C>;
 
 		if constexpr ( sizeof...( Tx ) > 0 ) {

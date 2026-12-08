@@ -25558,7 +25558,7 @@ using irql_t = uint64_t;
 
 #define CHECK_IRQL( ... ) dassert( ia32::get_effective_irql() __VA_ARGS__ )
 
-#define _LINKAGE FORCE_INLINE static
+#define _LINKAGE FORCE_INLINE inline static
 
 namespace ia32
 {
@@ -26337,7 +26337,7 @@ namespace ia32
 	namespace impl
 	{
 		template<size_t U, typename T>
-		_LINKAGE inline void unroll_for( const T& fn, any_ptr ptr, size_t count, size_t granularity )
+		_LINKAGE void unroll_for( const T& fn, any_ptr ptr, size_t count, size_t granularity )
 		{
 			count += ptr & ( granularity - 1 );
 			size_t n = ( count + ( granularity - 1 ) ) / granularity;

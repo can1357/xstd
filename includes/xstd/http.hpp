@@ -83,14 +83,14 @@ namespace xstd::http {
 	// Reads a single HTTP line terminated with \r\n, skips the content in the buffer, returns the line itself as a string view.
 	// If line is not terminated yet returns nullopt.
 	//
-	static std::optional<std::string_view> readln( vec_buffer& buf ) {
+	inline std::optional<std::string_view> readln( vec_buffer& buf ) {
 		size_t pos = std::string_view{ ( char* ) buf.data(), buf.size() }.find( "\r\n" );
 		if ( pos == std::string::npos )
 			return std::nullopt;
 		else
 			return std::string_view{ ( char* ) buf.shift( pos + 2 ), pos };
 	}
-	static auto readln( stream_view stream ) {
+	inline auto readln( stream_view stream ) {
 		return stream.read_until( []( vec_buffer& buf ) -> std::optional<std::string> {
 			if ( auto view = readln( buf ) ) {
 				return std::string( *view );
@@ -549,7 +549,7 @@ namespace xstd::http {
 
 		// Readers.
 		//
-		static job<bool> read_chunked( vec_buffer& output, stream_view input ) {
+		inline job<bool> read_chunked( vec_buffer& output, stream_view input ) {
 			while ( true ) {
 				// Read the length.
 				//
@@ -582,7 +582,7 @@ namespace xstd::http {
 				}
 			}
 		}
-		static job<bool> read_raw( vec_buffer& output, stream_view input, size_t content_length = std::dynamic_extent ) {
+		inline job<bool> read_raw( vec_buffer& output, stream_view input, size_t content_length = std::dynamic_extent ) {
 			if ( content_length ) {
 				if ( !co_await input.read_into( output.push( content_length ), content_length ) ) {
 					co_return false;
@@ -596,7 +596,7 @@ namespace xstd::http {
 			}
 			co_return true;
 		}
-		static job<bool> read( vec_buffer& output, stream_view input, props& prop ) {
+		inline job<bool> read( vec_buffer& output, stream_view input, props& prop ) {
 			bool ok = false;
 			switch ( prop.code ) {
 				case chunked: ok = co_await read_chunked( output, input ); break;
@@ -979,7 +979,7 @@ namespace xstd::http {
 		virtual job<result<unique_stream>> connect( const char* hostname, uint16_t port ) = 0;
 		virtual job<result<unique_stream>> connect( net::ipv4 ip, uint16_t port ) {
 			char buf[ 24 ];
-			sprintf( buf, "%u", bswap( ip.to_integer() ) );
+			snprintf( buf, sizeof( buf ), "%u", bswap( ip.to_integer() ) );
 			co_return co_await connect( buf, port );
 		}
 

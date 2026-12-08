@@ -537,7 +537,7 @@ namespace xstd {
 
 	// Lambdas or callables.
 	//
-	template<typename F> concept CallableObject = requires { MemberFunction<decltype( &F::operator() )>; };
+	template<typename F> concept CallableObject = requires { &F::operator(); };
 	template<CallableObject T>
 	struct function_traits<T> {
 		using subtraits = function_traits<decltype( &T::operator() )>;
@@ -1641,7 +1641,7 @@ namespace xstd {
 	// Emits an unrolled loop for a constant length.
 	//
 	template<size_t N, typename F>
-	FORCE_INLINE static void unroll( F&& fn ) {
+	FORCE_INLINE inline static void unroll( F&& fn ) {
 		__hint_unroll() for ( size_t i = 0; i != N; i++ ) fn();
 	}
 
@@ -1650,20 +1650,20 @@ namespace xstd {
 	// -- Scaled version iterates in the given unit size, returns the leftover length.
 	//
 	template<size_t N, typename F>
-	FORCE_INLINE static bool unroll_exhaust_n( F&& fn, size_t& n ) {
+	FORCE_INLINE inline static bool unroll_exhaust_n( F&& fn, size_t& n ) {
 		for ( size_t i = n / N; i != 0; i-- )
 			unroll<N>( fn );
 		n %= N;
 		return !n;
 	}
 	template<auto... N, typename F>
-	FORCE_INLINE static void unroll_n( F&& fn, size_t n ) {
+	FORCE_INLINE inline static void unroll_n( F&& fn, size_t n ) {
 		( unroll_exhaust_n<N>( fn, n ) || ... );
 		for ( ; n; n-- )
 			fn();
 	}
 	template<size_t S, auto... N, typename F>
-	FORCE_INLINE static size_t unroll_scaled_n( F&& fn, size_t n ) {
+	FORCE_INLINE inline static size_t unroll_scaled_n( F&& fn, size_t n ) {
 		unroll_n<( N / S )...>( fn, n / S );
 		return n % S;
 	}
@@ -1671,7 +1671,7 @@ namespace xstd {
 	// Identity function that hints to the compiler to be maximally pessimistic about the operation.
 	//
 	template<typename T>
-	FORCE_INLINE static T black_box( T value ) {
+	FORCE_INLINE inline static T black_box( T value ) {
 #if GNU_COMPILER
 		if constexpr ( Integral<T> || Pointer<T> || Enum<T> || FloatingPoint<T> )
 			asm volatile( "" : "+r"( value ) );

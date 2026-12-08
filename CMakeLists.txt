@@ -24,7 +24,8 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
   target_compile_options(xstd INTERFACE
     $<$<COMPILE_LANGUAGE:CXX>:-Wno-unused-value>      # RNG discarding index.
     $<$<COMPILE_LANGUAGE:CXX>:-Wno-unused-function>   # Static helpers.
-    $<$<COMPILE_LANGUAGE:CXX>:-Wno-format-security>) # Custom logger.
+    $<$<COMPILE_LANGUAGE:CXX>:-Wno-format-security>   # Custom logger.
+    $<$<COMPILE_LANGUAGE:CXX>:-Wno-psabi>)           # Wide SIMD registers passed by value.
 endif()
 
 # Opt-in NVCC host-header compatibility check; normal builds never probe CUDA.

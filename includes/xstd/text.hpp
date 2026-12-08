@@ -628,12 +628,12 @@ constexpr auto operator""_hex() {
 //
 #if !GNU_COMPILER
 	#define XSTD_MAKE_TEXT_SHADER( op, fn )                                                                                                                                                                                                    \
-		inline constexpr auto operator"" op( const char* str, size_t n ) { return fn{}( std::basic_string_view<char>{ str, n } ); }                                                                                                            \
-		inline constexpr auto operator"" op( const wchar_t* str, size_t n ) { return fn{}( std::basic_string_view<wchar_t>{ str, n } ); }
+		inline constexpr auto operator""##op( const char* str, size_t n ) { return fn{}( std::basic_string_view<char>{ str, n } ); }                                                                                                           \
+		inline constexpr auto operator""##op( const wchar_t* str, size_t n ) { return fn{}( std::basic_string_view<wchar_t>{ str, n } ); }
 #else
 	#define XSTD_MAKE_TEXT_SHADER( op, fn )                                                                                                                                                                                                    \
 		template<typename T, T... chars>                                                                                                                                                                                                       \
-		constexpr auto operator"" op() {                                                                                                                                                                                                       \
+		constexpr auto operator""##op() {                                                                                                                                                                                                      \
 			constexpr T str[]   = { chars... };                                                                                                                                                                                                \
 			constexpr auto hash = fn{}( std::basic_string_view<T>{ str, sizeof...( chars ) } );                                                                                                                                                \
 			return ( decltype( hash ) ) { xstd::const_tag<hash.digest()>::value };                                                                                                                                                             \

@@ -879,7 +879,7 @@ namespace xstd::simd {
 			return bits;
 		}
 		template<int N, std::signed_integral T> requires ( native<T, N> )
-		FORCE_INLINE uint64_t register_sign_bits( register_t<T, N> input ) {
+		FORCE_INLINE inline uint64_t register_sign_bits( register_t<T, N> input ) {
 			if constexpr ( sizeof( T ) != 1 ) {
 	#if __has_builtin( __builtin_convertvector )
 				using bytes = register_t<int8_t, N>;

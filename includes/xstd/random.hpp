@@ -264,12 +264,12 @@ namespace xstd {
 	// Changes the random seed.
 	// - If XSTD_RANDOM_THREAD_LOCAL is set, will be a thread-local change, else global.
 	//
-	FORCE_INLINE static void seed_rng( uint64_t n ) { impl::global_rng.seed( n ); }
+	FORCE_INLINE inline static void seed_rng( uint64_t n ) { impl::global_rng.seed( n ); }
 
 	// Generates a secure random number.
 	//
 	template<Integral T = uint64_t>
-	FORCE_INLINE static T make_srandom( T min = std::numeric_limits<T>::min(), T max = std::numeric_limits<T>::max() ) {
+	FORCE_INLINE inline static T make_srandom( T min = std::numeric_limits<T>::min(), T max = std::numeric_limits<T>::max() ) {
 		using U = std::random_device::result_type;
 		U seed[ ( sizeof( T ) + sizeof( U ) - 1 ) / sizeof( U ) ];
 		for ( auto& v : seed )
@@ -277,18 +277,18 @@ namespace xstd {
 		return uniform_integer( *( convert_uint_t<T>* ) &seed[ 0 ], min, max );
 	}
 	template<FloatingPoint T>
-	FORCE_INLINE static T make_srandom( T min = 0, T max = 1 ) {
+	FORCE_INLINE inline static T make_srandom( T min = 0, T max = 1 ) {
 		return uniform_real( make_srandom<convert_uint_t<T>>(), min, max );
 	}
 
 	// Generates a single random number.
 	//
 	template<Integral T = uint64_t>
-	FORCE_INLINE static T make_random( T min = std::numeric_limits<T>::min(), T max = std::numeric_limits<T>::max() ) {
+	FORCE_INLINE inline static T make_random( T min = std::numeric_limits<T>::min(), T max = std::numeric_limits<T>::max() ) {
 		return uniform_integer( impl::global_rng(), min, max );
 	}
 	template<FloatingPoint T>
-	FORCE_INLINE static T make_random( T min = 0, T max = 1 ) {
+	FORCE_INLINE inline static T make_random( T min = 0, T max = 1 ) {
 		return uniform_real( make_random<convert_uint_t<T>>(), min, max );
 	}
 	template<Integral T = uint64_t>
@@ -304,12 +304,12 @@ namespace xstd {
 	// Fills the given range with randoms.
 	//
 	template<Iterable It, Integral T = iterable_val_t<It>>
-	FORCE_INLINE static void fill_random( It&& cnt, T min = std::numeric_limits<T>::min(), T max = std::numeric_limits<T>::max() ) {
+	FORCE_INLINE inline static void fill_random( It&& cnt, T min = std::numeric_limits<T>::min(), T max = std::numeric_limits<T>::max() ) {
 		for ( auto& v : cnt )
 			v = make_random<T>( min, max );
 	}
 	template<Iterable It, Integral T = iterable_val_t<It>>
-	FORCE_INLINE static void fill_srandom( It&& cnt, T min = std::numeric_limits<T>::min(), T max = std::numeric_limits<T>::max() ) {
+	FORCE_INLINE inline static void fill_srandom( It&& cnt, T min = std::numeric_limits<T>::min(), T max = std::numeric_limits<T>::max() ) {
 		for ( auto& v : cnt )
 			v = make_srandom<T>( min, max );
 	}
@@ -323,12 +323,12 @@ namespace xstd {
 	// Enum equivalents.
 	//
 	template<Enum T>
-	FORCE_INLINE static T make_random( T min, T max ) {
+	FORCE_INLINE inline static T make_random( T min, T max ) {
 		using V = std::underlying_type_t<T>;
 		return ( T ) make_random<V>( V( min ), V( max ) );
 	}
 	template<Enum T>
-	FORCE_INLINE static T make_srandom( T min, T max ) {
+	FORCE_INLINE inline static T make_srandom( T min, T max ) {
 		using V = std::underlying_type_t<T>;
 		return ( T ) make_srandom<V>( V( min ), V( max ) );
 	}
@@ -341,11 +341,11 @@ namespace xstd {
 	// Generates an array of random numbers.
 	//
 	template<typename T, size_t... I>
-	FORCE_INLINE static std::array<T, sizeof...( I )> make_random_n( T min, T max, std::index_sequence<I...> ) {
+	FORCE_INLINE inline static std::array<T, sizeof...( I )> make_random_n( T min, T max, std::index_sequence<I...> ) {
 		return { ( I, make_random<T>( min, max ) )... };
 	}
 	template<typename T, size_t... I>
-	FORCE_INLINE static std::array<T, sizeof...( I )> make_srandom_n( T min, T max, std::index_sequence<I...> ) {
+	FORCE_INLINE inline static std::array<T, sizeof...( I )> make_srandom_n( T min, T max, std::index_sequence<I...> ) {
 		return { ( I, make_srandom<T>( min, max ) )... };
 	}
 	template<typename T, size_t... I>
@@ -354,11 +354,11 @@ namespace xstd {
 		return { uniform_integer( lce_64( ( I, key ) ), min, max )... };
 	}
 	template<typename T, size_t N>
-	FORCE_INLINE static std::array<T, N> make_random_n( T min = std::numeric_limits<T>::min(), T max = std::numeric_limits<T>::max() ) {
+	FORCE_INLINE inline static std::array<T, N> make_random_n( T min = std::numeric_limits<T>::min(), T max = std::numeric_limits<T>::max() ) {
 		return make_random_n<T>( min, max, std::make_index_sequence<N>{} );
 	}
 	template<typename T, size_t N>
-	FORCE_INLINE static std::array<T, N> make_srandom_n( T min = std::numeric_limits<T>::min(), T max = std::numeric_limits<T>::max() ) {
+	FORCE_INLINE inline static std::array<T, N> make_srandom_n( T min = std::numeric_limits<T>::min(), T max = std::numeric_limits<T>::max() ) {
 		return make_srandom_n<T>( min, max, std::make_index_sequence<N>{} );
 	}
 	template<typename T, size_t N>
@@ -369,20 +369,20 @@ namespace xstd {
 	// Picks a random item from the initializer list / argument pack.
 	//
 	template<typename T>
-	FORCE_INLINE static auto pick_random( std::initializer_list<T> list ) {
+	FORCE_INLINE inline static auto pick_random( std::initializer_list<T> list ) {
 		return *( list.begin() + make_random<size_t>( 0, list.size() - 1 ) );
 	}
 	template<Iterable T>
-	FORCE_INLINE static decltype( auto ) pick_randomi( T&& source ) {
+	FORCE_INLINE inline static decltype( auto ) pick_randomi( T&& source ) {
 		auto size = std::size( source );
 		return *std::next( std::begin( source ), make_random<size_t>( 0, size - 1 ) );
 	}
 	template<typename T>
-	FORCE_INLINE static auto pick_srandom( std::initializer_list<T> list ) {
+	FORCE_INLINE inline static auto pick_srandom( std::initializer_list<T> list ) {
 		return *( list.begin() + make_srandom<size_t>( 0, list.size() - 1 ) );
 	}
 	template<Iterable T>
-	FORCE_INLINE static decltype( auto ) pick_srandomi( T&& source ) {
+	FORCE_INLINE inline static decltype( auto ) pick_srandomi( T&& source ) {
 		auto size = std::size( source );
 		return *std::next( std::begin( source ), make_srandom<size_t>( 0, size - 1 ) );
 	}
@@ -399,7 +399,7 @@ namespace xstd {
 	// Shuffles a container in a random manner.
 	//
 	template<Iterable T>
-	FORCE_INLINE static void shuffle_random( T& source ) {
+	FORCE_INLINE inline static void shuffle_random( T& source ) {
 		if ( std::size( source ) <= 1 )
 			return;
 
@@ -413,7 +413,7 @@ namespace xstd {
 		}
 	}
 	template<Iterable T>
-	FORCE_INLINE static void shuffle_srandom( T& source ) {
+	FORCE_INLINE inline static void shuffle_srandom( T& source ) {
 		if ( std::size( source ) <= 1 )
 			return;
 

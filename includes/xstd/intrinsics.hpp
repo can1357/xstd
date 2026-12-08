@@ -170,7 +170,6 @@ inline static constexpr bool is_kernel_mode() { return KERNEL_TARGET; }
 // Determine the compiler.
 //
 #if defined( __GNUC__ ) || defined( __clang__ ) || defined( __EMSCRIPTEN__ ) || defined( __MINGW64__ )
-	#pragma GCC diagnostic ignored "-Wgnu-string-literal-operator-template"
 	#define MS_COMPILER  0
 	#define GNU_COMPILER 1
 	#ifdef __clang__
@@ -271,11 +270,17 @@ inline static constexpr bool cxx_has_eh() { return HAS_CXX_EH; }
 	#define PURE_FN      __attribute__( ( pure ) )
 	#define CONST_FN     __attribute__( ( const ) )
 	#define FLATTEN      __attribute__( ( flatten ) )
-	#define COLD         __attribute__( ( cold, noinline, disable_tail_calls ) )
 	#define FORCE_INLINE __attribute__( ( always_inline ) )
 	#define NO_INLINE    __attribute__( ( noinline ) )
-	#define NO_DEBUG     __attribute__( ( nodebug ) )
-	#define TRIVIAL_ABI  __attribute__( ( trivial_abi ) )
+	#if CLANG_COMPILER
+		#define COLD        __attribute__( ( cold, noinline, disable_tail_calls ) )
+		#define NO_DEBUG    __attribute__( ( nodebug ) )
+		#define TRIVIAL_ABI __attribute__( ( trivial_abi ) )
+	#else
+		#define COLD __attribute__( ( cold, noinline ) )
+		#define NO_DEBUG
+		#define TRIVIAL_ABI
+	#endif
 #elif MS_COMPILER
 	#pragma warning( disable : 4141 )
 	#define PURE_FN
@@ -337,10 +342,11 @@ MUST_MATCH( DEBUG_BUILD );
 //
 #if GNU_COMPILER
 	#pragma GCC diagnostic ignored "-Wunused-function"
-	#pragma GCC diagnostic ignored "-Wmicrosoft-cast"
 #endif
 #if CLANG_COMPILER
 	#pragma clang diagnostic ignored "-Wassume"
+	#pragma clang diagnostic ignored "-Wmicrosoft-cast"
+	#pragma clang diagnostic ignored "-Wgnu-string-literal-operator-template"
 #endif
 
 // Define MS-style builtins if not available.
@@ -498,12 +504,12 @@ namespace xstd {
 	#define assume( ... )     __assume( __VA_ARGS__ )
 	#define unreachable()     __assume( 0 )
 	#define unreachable_opt() unreachable()
-FORCE_INLINE static void fastfail [[noreturn]]( int status ) {
+FORCE_INLINE inline static void fastfail [[noreturn]]( int status ) {
 	__fastfail( status );
 	unreachable();
 }
 	#if !defined( __CUDACC__ )
-FORCE_INLINE static void __trap() { fastfail( -1 ); }
+FORCE_INLINE inline static void __trap() { fastfail( -1 ); }
 	#endif
 #else
 	#if __has_builtin( __builtin_assume )
@@ -531,7 +537,7 @@ FORCE_INLINE static void __trap() { fastfail( -1 ); }
 	#endif
 
 	#if !defined( __CUDACC__ )
-FORCE_INLINE static void __trap() {
+FORCE_INLINE inline static void __trap() {
 		#if __has_builtin( __builtin_trap )
 	__builtin_trap();
 		#else
@@ -540,7 +546,7 @@ FORCE_INLINE static void __trap() {
 }
 	#endif
 
-FORCE_INLINE static void fastfail [[noreturn]]( int status ) {
+FORCE_INLINE inline static void fastfail [[noreturn]]( int status ) {
 	#if AMD64_TARGET
 	asm volatile( "int $0x29" ::"c"( status ) );
 	#elif __has_builtin( __builtin_trap )
@@ -601,7 +607,7 @@ using task_priority_t = uintptr_t;
 		#define XSTD_SYNC_TPR 0
 	#endif
 #endif
-FORCE_INLINE static void set_task_priority( [[maybe_unused]] task_priority_t value ) {
+FORCE_INLINE inline static void set_task_priority( [[maybe_unused]] task_priority_t value ) {
 #if MS_COMPILER && AMD64_TARGET && XSTD_HAS_TASK_PRIORITY
 	__writecr8( value );
 #elif AMD64_TARGET && XSTD_HAS_TASK_PRIORITY
@@ -610,7 +616,7 @@ FORCE_INLINE static void set_task_priority( [[maybe_unused]] task_priority_t val
 	// Assuming not relevant.
 #endif
 }
-FORCE_INLINE static task_priority_t get_task_priority() {
+FORCE_INLINE inline static task_priority_t get_task_priority() {
 	task_priority_t value;
 #if MS_COMPILER && AMD64_TARGET && XSTD_HAS_TASK_PRIORITY
 	value = __readcr8();
@@ -626,7 +632,7 @@ FORCE_INLINE static task_priority_t get_task_priority() {
 
 // Cycle counter.
 //
-FORCE_INLINE static uint64_t read_cycle_counter() {
+FORCE_INLINE inline static uint64_t read_cycle_counter() {
 	uint64_t val = 0;
 #if __has_builtin( __builtin_readcyclecounter )
 	val = __builtin_readcyclecounter();
@@ -650,7 +656,7 @@ FORCE_INLINE static uint64_t read_cycle_counter() {
 
 // Gets a pseudo thread identifier in a fast way.
 //
-FORCE_INLINE static size_t get_thread_uid() {
+FORCE_INLINE inline static size_t get_thread_uid() {
 #if AMD64_TARGET && HAS_MS_EXTENSIONS
 	// NT_TIB.Self is available without the optional FSGSBASE instructions.
 	return __readgsqword( 0x30 );
@@ -695,7 +701,7 @@ FORCE_INLINE static size_t get_thread_uid() {
 
 // No-op demangle.
 //
-FORCE_INLINE static std::string compiler_demangle_type_name( const std::type_info& info ) { return info.name(); }
+FORCE_INLINE inline static std::string compiler_demangle_type_name( const std::type_info& info ) { return info.name(); }
 #else
 	// Declare demangled function name.
 	//
@@ -705,7 +711,7 @@ FORCE_INLINE static std::string compiler_demangle_type_name( const std::type_inf
 	//
 	#if GNU_COMPILER
 		#include <cxxabi.h>
-FORCE_INLINE static std::string compiler_demangle_type_name( const std::type_info& info ) {
+FORCE_INLINE inline static std::string compiler_demangle_type_name( const std::type_info& info ) {
 	int status;
 	std::string result;
 	char* demangled_name = abi::__cxa_demangle( info.name(), nullptr, nullptr, &status );
@@ -714,7 +720,7 @@ FORCE_INLINE static std::string compiler_demangle_type_name( const std::type_inf
 	return result;
 }
 	#else
-FORCE_INLINE static std::string compiler_demangle_type_name( const std::type_info& info ) { return info.name(); }
+FORCE_INLINE inline static std::string compiler_demangle_type_name( const std::type_info& info ) { return info.name(); }
 	#endif
 #endif
 
@@ -743,7 +749,7 @@ FORCE_INLINE CONST_FN static constexpr uint64_t umulh( uint64_t x, uint64_t y ) 
 	umul128( x, y, &h );
 	return h;
 }
-FORCE_INLINE static uint64_t udiv128( uint64_t dividend_hi, uint64_t dividend_lo, uint64_t divisor, uint64_t* rem ) {
+FORCE_INLINE inline static uint64_t udiv128( uint64_t dividend_hi, uint64_t dividend_lo, uint64_t divisor, uint64_t* rem ) {
 	#if AMD64_TARGET
 	uint64_t a = dividend_lo, d = dividend_hi;
 	asm( "div %[o]" : "+a"( a ), "+d"( d ) : [o] "c"( divisor ) );
@@ -755,7 +761,7 @@ FORCE_INLINE static uint64_t udiv128( uint64_t dividend_hi, uint64_t dividend_lo
 	return uint64_t( dividend / divisor );
 	#endif
 }
-FORCE_INLINE static int64_t div128( int64_t dividend_hi, int64_t dividend_lo, int64_t divisor, int64_t* rem ) {
+FORCE_INLINE inline static int64_t div128( int64_t dividend_hi, int64_t dividend_lo, int64_t divisor, int64_t* rem ) {
 	#if AMD64_TARGET
 	int64_t a = dividend_lo, d = dividend_hi;
 	asm( "idiv %[o]" : "+a"( a ), "+d"( d ) : [o] "c"( divisor ) );
@@ -828,11 +834,11 @@ FORCE_INLINE static constexpr uint64_t umulh( uint64_t x, uint64_t y ) {
 	return __umulh( x, y );
 }
 	#if AMD64_TARGET
-FORCE_INLINE static uint64_t udiv128( uint64_t dividend_hi, uint64_t dividend_lo, uint64_t divisor, uint64_t* rem ) { return _udiv128( dividend_hi, dividend_lo, divisor, rem ); }
-FORCE_INLINE static int64_t div128( int64_t dividend_hi, int64_t dividend_lo, int64_t divisor, int64_t* rem ) { return _div128( dividend_hi, dividend_lo, divisor, rem ); }
+FORCE_INLINE inline static uint64_t udiv128( uint64_t dividend_hi, uint64_t dividend_lo, uint64_t divisor, uint64_t* rem ) { return _udiv128( dividend_hi, dividend_lo, divisor, rem ); }
+FORCE_INLINE inline static int64_t div128( int64_t dividend_hi, int64_t dividend_lo, int64_t divisor, int64_t* rem ) { return _div128( dividend_hi, dividend_lo, divisor, rem ); }
 	#else
 // The divisor must be nonzero and the quotient must fit in 64 bits.
-FORCE_INLINE static uint64_t udiv128( uint64_t dividend_hi, uint64_t dividend_lo, uint64_t divisor, uint64_t* rem ) {
+FORCE_INLINE inline static uint64_t udiv128( uint64_t dividend_hi, uint64_t dividend_lo, uint64_t divisor, uint64_t* rem ) {
 	if ( dividend_hi == 0 ) {
 		*rem = dividend_lo % divisor;
 		return dividend_lo / divisor;
@@ -850,7 +856,7 @@ FORCE_INLINE static uint64_t udiv128( uint64_t dividend_hi, uint64_t dividend_lo
 	*rem = dividend_hi;
 	return quotient;
 }
-FORCE_INLINE static int64_t div128( int64_t dividend_hi, int64_t dividend_lo, int64_t divisor, int64_t* rem ) {
+FORCE_INLINE inline static int64_t div128( int64_t dividend_hi, int64_t dividend_lo, int64_t divisor, int64_t* rem ) {
 	uint64_t hi         = uint64_t( dividend_hi );
 	uint64_t lo         = uint64_t( dividend_lo );
 	uint64_t mag        = uint64_t( divisor );
@@ -1198,7 +1204,7 @@ unsigned char _InterlockedCompareExchange128( __int64 volatile* _Destination, __
 	#pragma intrinsic( _InterlockedCompareExchange128 )
 #endif
 template<typename T>
-FORCE_INLINE static bool cmpxchg( volatile T& data, T& expected, const T& desired ) {
+FORCE_INLINE inline static bool cmpxchg( volatile T& data, T& expected, const T& desired ) {
 
 #if CLANG_COMPILER
 	using Y = std::array<uint8_t, sizeof( T )>;
@@ -1234,6 +1240,6 @@ FORCE_INLINE static bool cmpxchg( volatile T& data, T& expected, const T& desire
 #endif
 }
 template<typename T>
-FORCE_INLINE static bool cmpxchg( std::atomic<T>& data, T& expected, const T& desired ) {
+FORCE_INLINE inline static bool cmpxchg( std::atomic<T>& data, T& expected, const T& desired ) {
 	return data.compare_exchange_strong( expected, desired );
 }

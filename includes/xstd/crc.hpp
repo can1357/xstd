@@ -53,7 +53,7 @@ namespace xstd::impl {
 	// 0xEDB88320 on the plain ones. Only Arm has the latter.
 	//
 	template<bool Castagnoli, xstd::Integral T>
-	FORCE_INLINE CONST_FN static uint32_t hw_crc32i( T value, uint32_t crc ) {
+	FORCE_INLINE CONST_FN inline static uint32_t hw_crc32i( T value, uint32_t crc ) {
 	#if ARM64_TARGET
 		if constexpr ( Castagnoli ) {
 			if constexpr ( sizeof( T ) == 8 )
@@ -104,7 +104,7 @@ namespace xstd::impl {
 	#endif
 	}
 	template<bool Castagnoli>
-	FORCE_INLINE PURE_FN static uint32_t hw_crc32i( const uint8_t* ptr, size_t length, uint32_t crc ) {
+	FORCE_INLINE PURE_FN inline static uint32_t hw_crc32i( const uint8_t* ptr, size_t length, uint32_t crc ) {
 		// CRC in 64-byte units using qword CRCs until we're done. The input
 		// carries no alignment guarantee, so the wide reads go through
 		// load_misaligned rather than a pointer cast, which would be UB.
