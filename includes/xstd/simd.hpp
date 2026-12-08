@@ -173,14 +173,17 @@ namespace xstd::simd {
 		};
 		struct convert_flag {};
 		struct aligned_flag {};
+		// Spells T[N] as a deducible alias; MSVC cannot parse T ( & )[ N ] in deduction guides.
+		//
+		template<class T, size_t N> using c_array = T[ N ];
 		template<size_t N> struct overaligned_flag {};
 		template<class T> constexpr bool is_overaligned                       = false;
 		template<size_t N> constexpr bool is_overaligned<overaligned_flag<N>> = true;
 		struct access {
-			template<class V> static FORCE_INLINE constexpr auto lanes( const V& v ) { return v.data.as_array(); }
-			template<class V> static FORCE_INLINE const void* bytes( const V& v ) { return &v.data; }
-			template<class V> static FORCE_INLINE constexpr auto reg( const V& v ) { return v.reg(); }
-			template<class V, class R> static FORCE_INLINE constexpr V from_reg( R r ) { return V( r, std::in_place ); }
+			template<class V> FORCE_INLINE static constexpr auto lanes( const V& v ) { return v.data.as_array(); }
+			template<class V> FORCE_INLINE static const void* bytes( const V& v ) { return &v.data; }
+			template<class V> FORCE_INLINE static constexpr auto reg( const V& v ) { return v.reg(); }
+			template<class V, class R> FORCE_INLINE static constexpr V from_reg( R r ) { return V( r, std::in_place ); }
 		};
 	}
 
@@ -421,10 +424,10 @@ namespace xstd::simd {
 			return map( []( T x ) { return ~x; } );
 		}
 	#define XSTD_SIMD_BINARY( OP, ASSIGN, CONSTRAINT )                                                                                                                                                                                         \
-		friend FORCE_INLINE constexpr basic_vec operator OP( const basic_vec& a, const basic_vec& b ) noexcept CONSTRAINT {                                                                                                                    \
+		FORCE_INLINE friend constexpr basic_vec operator OP( const basic_vec& a, const basic_vec& b ) noexcept CONSTRAINT {                                                                                                                    \
 			return zip( a, b, []( auto x, auto y ) { return x OP y; } );                                                                                                                                                                       \
 		}                                                                                                                                                                                                                                      \
-		friend FORCE_INLINE constexpr basic_vec& operator ASSIGN( basic_vec& a, const basic_vec& b ) noexcept CONSTRAINT { return a = a OP b; }
+		FORCE_INLINE friend constexpr basic_vec& operator ASSIGN( basic_vec& a, const basic_vec& b ) noexcept CONSTRAINT { return a = a OP b; }
 		XSTD_SIMD_BINARY( +, +=, )
 		XSTD_SIMD_BINARY( -, -=, )
 		XSTD_SIMD_BINARY( *, *=, )
@@ -437,14 +440,14 @@ namespace xstd::simd {
 		XSTD_SIMD_BINARY( >>, >>=, requires std::integral<T> )
 	#undef XSTD_SIMD_BINARY
 	#define XSTD_SIMD_SHIFT( OP, ASSIGN )                                                                                                                                                                                                      \
-		friend FORCE_INLINE constexpr basic_vec operator OP( const basic_vec& a, int b ) noexcept requires std::integral<T>                                                                                                                    \
+		FORCE_INLINE friend constexpr basic_vec operator OP( const basic_vec& a, int b ) noexcept requires std::integral<T>                                                                                                                    \
 		{                                                                                                                                                                                                                                      \
 			if constexpr ( detail::native<T, N> )                                                                                                                                                                                              \
 				if ( !std::is_constant_evaluated() )                                                                                                                                                                                           \
 					return basic_vec( a.reg() OP b, std::in_place );                                                                                                                                                                           \
 			return a.map( [ & ]( T x ) { return x OP b; } );                                                                                                                                                                                   \
 		}                                                                                                                                                                                                                                      \
-		friend FORCE_INLINE constexpr basic_vec& operator ASSIGN( basic_vec& a, int b ) noexcept requires std::integral<T>                                                                                                                     \
+		FORCE_INLINE friend constexpr basic_vec& operator ASSIGN( basic_vec& a, int b ) noexcept requires std::integral<T>                                                                                                                     \
 		{                                                                                                                                                                                                                                      \
 			return a = a OP b;                                                                                                                                                                                                                 \
 		}
@@ -452,7 +455,7 @@ namespace xstd::simd {
 		XSTD_SIMD_SHIFT( >>, >>= )
 	#undef XSTD_SIMD_SHIFT
 	#define XSTD_SIMD_COMPARE( OP, CONSTRAINT )                                                                                                                                                                                                \
-		friend FORCE_INLINE constexpr mask_type operator OP( const basic_vec& a, const basic_vec& b ) noexcept CONSTRAINT {                                                                                                                    \
+		FORCE_INLINE friend constexpr mask_type operator OP( const basic_vec& a, const basic_vec& b ) noexcept CONSTRAINT {                                                                                                                    \
 			if constexpr ( detail::native<T, N> )                                                                                                                                                                                              \
 				if ( !std::is_constant_evaluated() ) {                                                                                                                                                                                         \
 					using S = detail::register_t<detail::signed_lane<sizeof( T )>, N>;                                                                                                                                                         \
@@ -467,7 +470,7 @@ namespace xstd::simd {
 		XSTD_SIMD_COMPARE( >, requires detail::scalar<T> )
 		XSTD_SIMD_COMPARE( >=, requires detail::scalar<T> )
 	#undef XSTD_SIMD_COMPARE
-		friend FORCE_INLINE constexpr basic_vec select_impl( const mask_type& k, const basic_vec& a, const basic_vec& b ) noexcept {
+		FORCE_INLINE friend constexpr basic_vec select_impl( const mask_type& k, const basic_vec& a, const basic_vec& b ) noexcept {
 			if constexpr ( detail::native<T, N> )
 				if ( !std::is_constant_evaluated() ) {
 					using S   = detail::register_t<detail::signed_lane<sizeof( T )>, N>;
@@ -562,29 +565,29 @@ namespace xstd::simd {
 		constexpr std::bitset<N> to_bitset() const noexcept { return std::bitset<N>( to_ullong() ); }
 		constexpr unsigned long long to_ullong() const;
 	#define XSTD_SIMD_MASK_OP( OP, ASSIGN )                                                                                                                                                                                                    \
-		friend FORCE_INLINE constexpr basic_mask operator OP( const basic_mask& a, const basic_mask& b ) noexcept {                                                                                                                            \
+		FORCE_INLINE friend constexpr basic_mask operator OP( const basic_mask& a, const basic_mask& b ) noexcept {                                                                                                                            \
 			if constexpr ( detail::native<lane, N> )                                                                                                                                                                                           \
 				if ( !std::is_constant_evaluated() )                                                                                                                                                                                           \
 					return basic_mask( a.reg() OP b.reg(), std::in_place );                                                                                                                                                                    \
 			return basic_mask( [ & ]( auto i ) { return ( a.data[ i ] OP b.data[ i ] ) != 0; } );                                                                                                                                              \
 		}                                                                                                                                                                                                                                      \
-		friend FORCE_INLINE constexpr basic_mask& operator ASSIGN( basic_mask& a, const basic_mask& b ) noexcept { return a = a OP b; }
+		FORCE_INLINE friend constexpr basic_mask& operator ASSIGN( basic_mask& a, const basic_mask& b ) noexcept { return a = a OP b; }
 		XSTD_SIMD_MASK_OP( &, &= )
 		XSTD_SIMD_MASK_OP( |, |= )
 		XSTD_SIMD_MASK_OP( ^, ^= )
 	#undef XSTD_SIMD_MASK_OP
-		friend FORCE_INLINE constexpr basic_mask operator&&( const basic_mask& a, const basic_mask& b ) noexcept { return a & b; }
-		friend FORCE_INLINE constexpr basic_mask operator||( const basic_mask& a, const basic_mask& b ) noexcept { return a | b; }
-		friend FORCE_INLINE constexpr basic_mask operator==( const basic_mask& a, const basic_mask& b ) noexcept { return !( a ^ b ); }
-		friend FORCE_INLINE constexpr basic_mask operator!=( const basic_mask& a, const basic_mask& b ) noexcept { return a ^ b; }
-		friend FORCE_INLINE constexpr basic_mask operator<( const basic_mask& a, const basic_mask& b ) noexcept { return !a & b; }
-		friend FORCE_INLINE constexpr basic_mask operator>( const basic_mask& a, const basic_mask& b ) noexcept { return b < a; }
-		friend FORCE_INLINE constexpr basic_mask operator<=( const basic_mask& a, const basic_mask& b ) noexcept { return !( b < a ); }
-		friend FORCE_INLINE constexpr basic_mask operator>=( const basic_mask& a, const basic_mask& b ) noexcept { return !( a < b ); }
-		friend FORCE_INLINE constexpr basic_mask select_impl( const basic_mask& k, const basic_mask& a, const basic_mask& b ) noexcept { return ( k & a ) | ( !k & b ); }
-		friend FORCE_INLINE constexpr basic_mask select_impl( const basic_mask& k, std::same_as<bool> auto a, std::same_as<bool> auto b ) noexcept { return select_impl( k, basic_mask( a ), basic_mask( b ) ); }
+		FORCE_INLINE friend constexpr basic_mask operator&&( const basic_mask& a, const basic_mask& b ) noexcept { return a & b; }
+		FORCE_INLINE friend constexpr basic_mask operator||( const basic_mask& a, const basic_mask& b ) noexcept { return a | b; }
+		FORCE_INLINE friend constexpr basic_mask operator==( const basic_mask& a, const basic_mask& b ) noexcept { return !( a ^ b ); }
+		FORCE_INLINE friend constexpr basic_mask operator!=( const basic_mask& a, const basic_mask& b ) noexcept { return a ^ b; }
+		FORCE_INLINE friend constexpr basic_mask operator<( const basic_mask& a, const basic_mask& b ) noexcept { return !a & b; }
+		FORCE_INLINE friend constexpr basic_mask operator>( const basic_mask& a, const basic_mask& b ) noexcept { return b < a; }
+		FORCE_INLINE friend constexpr basic_mask operator<=( const basic_mask& a, const basic_mask& b ) noexcept { return !( b < a ); }
+		FORCE_INLINE friend constexpr basic_mask operator>=( const basic_mask& a, const basic_mask& b ) noexcept { return !( a < b ); }
+		FORCE_INLINE friend constexpr basic_mask select_impl( const basic_mask& k, const basic_mask& a, const basic_mask& b ) noexcept { return ( k & a ) | ( !k & b ); }
+		FORCE_INLINE friend constexpr basic_mask select_impl( const basic_mask& k, std::same_as<bool> auto a, std::same_as<bool> auto b ) noexcept { return select_impl( k, basic_mask( a ), basic_mask( b ) ); }
 		template<detail::element T> requires ( sizeof( T ) == B )
-		friend FORCE_INLINE constexpr vec<T, N> select_impl( const basic_mask& k, const T& a, const T& b ) noexcept {
+		FORCE_INLINE friend constexpr vec<T, N> select_impl( const basic_mask& k, const T& a, const T& b ) noexcept {
 			return select_impl( k, vec<T, N>( a ), vec<T, N>( b ) );
 		}
 	};
@@ -721,7 +724,7 @@ namespace xstd::simd {
 	template<class T, size_t N, class... F>
 	basic_vec( std::span<T, N>, flags<F...> = {} ) -> basic_vec<std::remove_cv_t<T>, detail::abi<N == std::dynamic_extent ? detail::native_size<T> : int( N )>>;
 	template<class T, size_t N, class... F>
-	basic_vec( T ( & )[ N ], flags<F...> = {} ) -> basic_vec<std::remove_cv_t<T>, detail::abi<int( N )>>;
+	basic_vec( detail::c_array<T, N>&, flags<F...> = {} ) -> basic_vec<std::remove_cv_t<T>, detail::abi<int( N )>>;
 	template<class T, size_t N, class... F>
 	basic_vec( const std::array<T, N>&, flags<F...> = {} ) -> basic_vec<T, detail::abi<int( N )>>;
 	template<class T, size_t N, class... F>
@@ -885,7 +888,7 @@ namespace xstd::simd {
 			} else {
 				// Widen short registers so the 128-bit paths apply; the added lanes are zero. NEON handles 8 lanes natively.
 				//
-	#if ARM64_TARGET || AMD64_TARGET
+	#if XSTD_VECTOR_EXT && ( ARM64_TARGET || AMD64_TARGET )
 				if constexpr ( N != 1 && N <= 8 && !( ARM64_TARGET && N == 8 ) ) {
 					register_t<int8_t, 16> wide = {};
 					std::memcpy( &wide, &input, N );

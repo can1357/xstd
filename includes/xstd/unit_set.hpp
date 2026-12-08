@@ -28,9 +28,9 @@ namespace xstd::impl::utf::set {
 	struct impl_wide {
 		using lanes = xstd::simd::vec<U, 16>;
 
-		static FORCE_INLINE inline lanes swap( lanes q ) { return unit::swap_bytes( q ); }
-		static FORCE_INLINE inline xstd::simd::vec<uint8_t, 16> saturate( lanes q ) { return xstd::simd_cast<uint8_t>( ( xstd::simd::min ) ( q, lanes{ static_cast<typename lanes::value_type>( 0xff ) } ) ); }
-		static FORCE_INLINE inline byte_mask above_byte( lanes q ) { return byte_mask( q > U( 0xff ) ); }
+		FORCE_INLINE static inline lanes swap( lanes q ) { return unit::swap_bytes( q ); }
+		FORCE_INLINE static inline xstd::simd::vec<uint8_t, 16> saturate( lanes q ) { return xstd::simd_cast<uint8_t>( ( xstd::simd::min ) ( q, lanes{ static_cast<typename lanes::value_type>( 0xff ) } ) ); }
+		FORCE_INLINE static inline byte_mask above_byte( lanes q ) { return byte_mask( q > U( 0xff ) ); }
 	};
 
 	template<> struct wide<uint16_t> : impl_wide<uint16_t> {};
