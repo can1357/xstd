@@ -1,9 +1,11 @@
 #pragma once
 #include "type_helpers.hpp"
 #include "spinlock.hpp"
-#include "plf_colony.hpp"
+#include "hive.hpp"
 #include "assert.hpp"
 #include <bit>
+#include <cstddef>
+#include <memory>
 
 namespace xstd {
 	// Implements an object pool that can be used to allocate fixed-size elements in a fast manner.
@@ -12,35 +14,36 @@ namespace xstd {
 	struct basic_object_pool {
 		// Traits.
 		//
-		using element_type                   = std::aligned_storage_t<Length, Align>;
+		struct alignas( Align ) element_type {
+			std::byte bytes[ Length ];
+			element_type() noexcept {}
+		};
 		static constexpr size_t alloc_size   = Length;
 		static constexpr size_t alloc_align  = Align;
 		static constexpr bool is_thread_safe = ThreadSafe;
 
-		// Colony used as an allocator, lock and the allocation counter.
+		// Allocation storage, lock and allocation counter.
 		//
-		plf::colony<element_type> colony;
+		hive<element_type> storage;
 		spinlock lock;
-		size_t num_allocations;
+		size_t num_allocations = 0;
 
 		// Basic interface.
 		//
 		void* allocate() {
+			std::unique_lock guard{ lock, std::defer_lock };
 			if constexpr ( ThreadSafe )
-				lock.lock();
-			void* result = &*colony.emplace();
+				guard.lock();
+			void* result = std::addressof( *storage.emplace() );
 			num_allocations++;
-			if constexpr ( ThreadSafe )
-				lock.unlock();
 			return result;
 		}
 		void deallocate( void* pointer ) {
+			std::unique_lock guard{ lock, std::defer_lock };
 			if constexpr ( ThreadSafe )
-				lock.lock();
-			colony.erase( colony.get_iterator( ( element_type* ) pointer ) );
+				guard.lock();
+			storage.erase( storage.get_iterator( static_cast<element_type*>( pointer ) ) );
 			num_allocations--;
-			if constexpr ( ThreadSafe )
-				lock.unlock();
 		}
 
 		// Typed interface.

@@ -48,7 +48,7 @@ if(XSTD_BUILD_CHECKS)
        ${CMAKE_CURRENT_SOURCE_DIR}/includes/xstd/*.hpp)
   list(REMOVE_ITEM xstd_headers
        gzip.hpp zstd.hpp                  # need zlib / libzstd
-       plf_colony.hpp robin_hood.hpp)     # vendored, pulled in transitively
+       robin_hood.hpp)                    # vendored, pulled in transitively
   list(SORT xstd_headers)
   set(tu_content "")
   foreach(header IN LISTS xstd_headers)
