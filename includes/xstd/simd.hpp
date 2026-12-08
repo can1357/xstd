@@ -1636,11 +1636,18 @@ namespace xstd {
 		return ( simd_bit_cast<S>( v ) < S( 0 ) ).to_ullong();
 	}
 
+	namespace impl {
+		// Lane `i` of a constant index sequence. NVCC's host pass drops pack
+		// expansions nested in lambdas, so lambdas index the sequence type instead.
+		//
+		template<int... I> constexpr int sequence_lane( std::integer_sequence<int, I...>, int i ) { return std::array<int, sizeof...( I )>{ I... }[ i ]; }
+	}
+
 	// Select constant lanes from the concatenation of two equal-width vectors.
 	// An index of -1 denotes a lane whose value is unspecified.
 	//
 	template<int... I, class V>
-	FORCE_INLINE constexpr auto simd_shuffle( const V& a, const V& b, std::integer_sequence<int, I...> = {} ) noexcept {
+	FORCE_INLINE constexpr auto simd_shuffle( const V& a, const V& b, std::integer_sequence<int, I...> lanes = {} ) noexcept {
 		constexpr auto n = V::size();
 		constexpr auto m = sizeof...( I );
 		static_assert( ( ( I >= -1 && I < 2 * n ) && ... ) );
@@ -1655,7 +1662,7 @@ namespace xstd {
 		}
 #endif
 		return Out( [ & ]( auto i ) {
-			constexpr auto from = std::array{ I... }[ i ];
+			constexpr auto from = impl::sequence_lane( decltype( lanes ){}, i );
 			if constexpr ( from < 0 )
 				return T{};
 			else if constexpr ( from < n )

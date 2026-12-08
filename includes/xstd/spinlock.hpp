@@ -249,7 +249,7 @@ namespace xstd {
 			else if constexpr ( sizeof( cid ) == 4 )
 				return 1 + ( uint64_t ) xstd::bit_cast<uint32_t>( cid );
 			else
-				static_assert( sizeof( cid ) == -1, "Invalid CID type." );
+				static_assert( sizeof( cid ) == 0, "Invalid CID type." );
 		}
 
 		// Current owner of the lock and the depth.

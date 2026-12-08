@@ -236,7 +236,7 @@ namespace xstd::asn1 {
 				else
 					return T( std::chrono::duration_cast<typename T::clock::duration>( result ) );
 			} else {
-				static_assert( sizeof( T ) == -1, "Unrecognized type." );
+				static_assert( sizeof( T ) == 0, "Unrecognized type." );
 			}
 		}
 

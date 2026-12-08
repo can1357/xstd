@@ -112,7 +112,7 @@ namespace xstd {
 			else if constexpr ( AutoTiable<T> ) {
 				std::apply( [ & ]( const auto&... elements ) { extend_hash<H>( out, elements... ); }, tie_members( value ) );
 			} else {
-				static_assert( sizeof( T ) == -1, "Type is not hashable." );
+				static_assert( sizeof( T ) == 0, "Type is not hashable." );
 			}
 		}
 		FORCE_INLINE inline constexpr H operator()( const T& value ) const noexcept {

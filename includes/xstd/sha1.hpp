@@ -383,7 +383,7 @@ namespace xstd {
 				auto v = digest();
 				return ( uint64_t( v[ 1 ] ) << 32 ) | v[ 0 ];
 			} else {
-				static_assert( sizeof( unit_type ) == -1, "Invalid unit." );
+				static_assert( sizeof( unit_type ) == 0, "Invalid unit." );
 			}
 		}
 

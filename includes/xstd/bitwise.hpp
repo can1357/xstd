@@ -351,7 +351,7 @@ namespace xstd {
 			value |= ( U( 1 ) << n );
 			return is_set;
 		} else {
-			static_assert( sizeof( T ) == -1, "Invalid type for bitwise op." );
+			static_assert( sizeof( T ) == 0, "Invalid type for bitwise op." );
 			return false;
 		}
 	}
@@ -430,7 +430,7 @@ namespace xstd {
 			value &= ~( U( 1 ) << n );
 			return is_set;
 		} else {
-			static_assert( sizeof( T ) == -1, "Invalid type for bitwise op." );
+			static_assert( sizeof( T ) == 0, "Invalid type for bitwise op." );
 			return false;
 		}
 	}
@@ -505,7 +505,7 @@ namespace xstd {
 			value ^= ( U( 1 ) << n );
 			return is_set;
 		} else {
-			static_assert( sizeof( T ) == -1, "Invalid type for bitwise op." );
+			static_assert( sizeof( T ) == 0, "Invalid type for bitwise op." );
 			return false;
 		}
 	}
@@ -579,7 +579,7 @@ namespace xstd {
 
 			return U( value ) & ( U( 1 ) << n );
 		} else {
-			static_assert( sizeof( T ) == -1, "Invalid type for bitwise op." );
+			static_assert( sizeof( T ) == 0, "Invalid type for bitwise op." );
 			return false;
 		}
 	}
