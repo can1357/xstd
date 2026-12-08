@@ -2,7 +2,7 @@
 // These headers do not promise device-callable APIs; no GPU or runtime is needed.
 //
 #include <xstd/fnv.hpp>
-#include <xstd/function_view.hpp>
+#include <xstd/function_ref.hpp>
 #include <xstd/finally.hpp>
 #include <xstd/random.hpp>
 #include <xstd/result.hpp>
@@ -24,10 +24,10 @@ static_assert( xstd::bit_cast<uint32_t>( 1.0f ) == 0x3f800000u );
 // Instantiate both callable storage paths and the common utility templates.
 //
 uint64_t cuda_header_check( uint32_t seed ) {
-	xstd::function_view<uint32_t( uint32_t )> free_view{ &add_one };
+	xstd::function_ref<uint32_t( uint32_t )> free_view{ &add_one };
 	uint32_t offset = 1;
 	auto stateful = [ &offset ]( uint32_t value ) { return value + offset++; };
-	xstd::function_view<uint32_t( uint32_t )> stateful_view{ stateful };
+	xstd::function_ref<uint32_t( uint32_t )> stateful_view{ stateful };
 	xstd::finally guard{ [ &offset ] { ++offset; } };
 
 	xstd::pcg rng{ seed };

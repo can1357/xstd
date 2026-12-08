@@ -4,7 +4,6 @@
 #include "vec_buffer.hpp"
 #include "result.hpp"
 #include "event.hpp"
-#include "function_view.hpp"
 #include "fiber.hpp"
 #include "ref_counted.hpp"
 #include "wait_list.hpp"
