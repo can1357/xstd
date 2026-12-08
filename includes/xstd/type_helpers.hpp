@@ -724,10 +724,6 @@ namespace xstd {
 	//
 	template<typename T> FORCE_INLINE inline constexpr T make_copy( const T& x ) { return x; }
 
-	// Makes a null pointer to type.
-	//
-	template<typename T> FORCE_INLINE inline constexpr T* make_null() noexcept { return ( T* ) nullptr; }
-
 	// Nontemporal memory helpers, with ordinary accesses when the builtin is unavailable.
 	//
 	template<typename T>
@@ -1070,10 +1066,6 @@ namespace xstd {
 	//
 	template<typename C, typename M>
 	using member_reference_t = M C::*;
-	template<typename V, typename C>
-	FORCE_INLINE inline int64_t make_offset( member_reference_t<C, V> ref ) noexcept {
-		return ( int64_t ) ( uint64_t ) &( make_null<C>()->*ref );
-	}
 	template<typename V, typename C>
 	FORCE_INLINE inline constexpr size_t member_size( member_reference_t<C, V> ) noexcept {
 		return sizeof( V );
