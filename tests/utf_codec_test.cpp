@@ -320,6 +320,8 @@ int main() {
 	raw_equality();
 	check( select_preserves_bits(), "lane selection preserves floating-point payloads and zero signs" );
 	check( lane_mask<uint8_t, 16>() && lane_mask<uint8_t, 32>() && lane_mask<uint8_t, 64>(), "byte movemask order across register boundaries" );
+	check( lane_mask<uint8_t, 2>() && lane_mask<uint8_t, 4>() && lane_mask<uint8_t, 8>(), "short byte registers widen without spurious lanes" );
 	check( lane_mask<uint16_t, 64>() && lane_mask<uint32_t, 16>() && lane_mask<uint64_t, 8>(), "lane movemask takes the most significant byte" );
+	check( lane_mask<uint16_t, 4>() && lane_mask<uint32_t, 2>(), "short wide-lane registers narrow then widen" );
 	return failures != 0;
 }

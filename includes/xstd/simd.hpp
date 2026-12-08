@@ -883,6 +883,15 @@ namespace xstd::simd {
 				return register_sign_bits<N, int8_t>( __builtin_convertvector( input >> ( sizeof( T ) * 8 - 1 ), bytes ) );
 	#endif
 			} else {
+				// Widen short registers so the 128-bit paths apply; the added lanes are zero. NEON handles 8 lanes natively.
+				//
+	#if ARM64_TARGET || AMD64_TARGET
+				if constexpr ( N != 1 && N <= 8 && !( ARM64_TARGET && N == 8 ) ) {
+					register_t<int8_t, 16> wide = {};
+					std::memcpy( &wide, &input, N );
+					return register_sign_bits<16, int8_t>( wide );
+				}
+	#endif
 	#if ARM64_TARGET
 				if constexpr ( N == 8 ) {
 					const auto positions = vreinterpret_u8_u64( vcreate_u64( 0x8040201008040201ull ) );
@@ -908,11 +917,22 @@ namespace xstd::simd {
 					}
 				}
 	#elif AMD64_TARGET
+		#if MS_COMPILER
 				if constexpr ( N == 16 )
 					return uint16_t( _mm_movemask_epi8( std::bit_cast<__m128i>( input ) ) );
-		#if defined( __AVX2__ )
-				else if constexpr ( N == 32 )
+			#if defined( __AVX2__ )
+				if constexpr ( N == 32 )
 					return uint32_t( _mm256_movemask_epi8( std::bit_cast<__m256i>( input ) ) );
+			#endif
+		#else
+			#if __has_builtin( __builtin_ia32_pmovmskb128 )
+				if constexpr ( N == 16 )
+					return uint16_t( __builtin_ia32_pmovmskb128( std::bit_cast<__v16qi>( input ) ) );
+			#endif
+			#if defined( __AVX2__ ) && __has_builtin( __builtin_ia32_pmovmskb256 )
+				if constexpr ( N == 32 )
+					return uint32_t( __builtin_ia32_pmovmskb256( std::bit_cast<__v32qi>( input ) ) );
+			#endif
 		#endif
 		#if CLANG_COMPILER
 				if constexpr ( N >= 8 ) {
