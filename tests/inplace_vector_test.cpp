@@ -119,8 +119,11 @@ namespace {
 		require( std::ranges::equal( values, std::array{ 1, 2, 3, 4, 5, 6, 7, 8 } ), "known-sized overflow changed the original contents" );
 #endif
 		require( values.erase( values.begin() ) == values.begin() && values.front() == 2, "front erasure returned wrong position" );
-		require( values.erase( values.end() - 2, values.end() ) == values.end() && values.back() == 6, "tail erasure did not return the new end" );
-		require( values.insert( values.end(), { 9, 10 } ) == values.end() - 2 && values.back() == 10, "end insertion returned wrong position" );
+		// Mutate before reading end(): the operands of == are unsequenced.
+		const auto tail = values.erase( values.end() - 2, values.end() );
+		require( tail == values.end() && values.back() == 6, "tail erasure did not return the new end" );
+		const auto appended = values.insert( values.end(), { 9, 10 } );
+		require( appended == values.end() - 2 && values.back() == 10, "end insertion returned wrong position" );
 		require( xstd::erase( values, 3 ) == 1 && xstd::erase_if( values, []( int i ) { return i % 2 == 0; } ) == 4 && std::ranges::equal( values, std::array{ 5, 9 } ), "free erasure changed order or returned the wrong count" );
 
 		std::istringstream input( "21 22 23" );
