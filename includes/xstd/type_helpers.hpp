@@ -390,6 +390,74 @@ namespace xstd {
 		static constexpr bool is_lambda = false;
 	};
 
+#if HAS_REFLECTION
+	namespace impl {
+		template<typename T>
+		struct function_pointer_parts;
+
+		template<typename F>
+		struct function_pointer_parts<F*> {
+			using signature = F;
+			using owner     = void;
+		};
+		template<typename F, typename C>
+		struct function_pointer_parts<F C::*> {
+			using signature = F;
+			using owner     = C;
+		};
+
+		template<typename F>
+		concept ReflectedFunctionPointer = ( MemberFunction<F> || ( std::is_pointer_v<F> && std::is_function_v<std::remove_pointer_t<F>> ) ) &&
+										   ( !std::meta::is_noexcept( ^^typename function_pointer_parts<F>::signature ) && !std::meta::is_volatile( ^^typename function_pointer_parts<F>::signature ) &&
+											 !std::meta::is_lvalue_reference_qualified( ^^typename function_pointer_parts<F>::signature ) && !std::meta::is_rvalue_reference_qualified( ^^typename function_pointer_parts<F>::signature ) );
+
+		template<typename Owner, typename R, typename... Args>
+		struct reflected_function_forms {
+			using fixed            = R( Args... );
+			using fixed_const      = R( Args... ) const;
+			using arguments        = std::tuple<Args...>;
+			using invoke_arguments = std::conditional_t<Void<Owner>, arguments, std::tuple<Owner*, Args...>>;
+		};
+	};
+
+	template<impl::ReflectedFunctionPointer F>
+	struct function_traits<F> {
+	   private:
+		using parts                     = impl::function_pointer_parts<F>;
+		using signature                 = typename parts::signature;
+		static constexpr auto reflected = ^^signature;
+		static constexpr bool is_const  = std::meta::is_const( reflected );
+
+	   public:
+		using return_type = [:std::meta::return_type_of( reflected ):];
+		using owner       = std::conditional_t<is_const, std::add_const_t<typename parts::owner>, typename parts::owner>;
+
+	   private:
+		using forms = [:[] consteval {
+			auto parameters = std::meta::parameters_of( reflected );
+			parameters.insert( parameters.begin(), { ^^owner, ^^return_type } );
+			return std::meta::substitute( ^^impl::reflected_function_forms, parameters );
+		}():];
+
+	   public:
+		using arguments        = typename forms::arguments;
+		using invoke_arguments = typename forms::invoke_arguments;
+
+		static constexpr bool is_valid = true;
+		// GCC 16 has no ellipsis query; compare against the matching non-variadic signature.
+		static constexpr bool is_vararg = !std::is_same_v<signature, std::conditional_t<is_const, typename forms::fixed_const, typename forms::fixed>>;
+		static constexpr bool is_lambda = false;
+
+		template<typename T>
+		FORCE_INLINE static constexpr decltype( auto ) pack( T&& func ) {
+			if constexpr ( Void<owner> ) {
+				return std::forward<T>( func );
+			} else {
+				return [ func = std::forward<T>( func ) ]<typename... Args>( owner* self, Args&&... args ) mutable -> return_type { return ( self->*( std::forward<T>( func ) ) )( std::forward<Args>( args )... ); };
+			}
+		}
+	};
+#else
 	// Function pointers:
 	//
 	template<typename R, typename... Tx>
@@ -455,6 +523,8 @@ namespace xstd {
 	struct function_traits<R ( C::* )( Tx..., ... ) const> : function_traits<R ( C::* )( Tx... ) const> {
 		static constexpr bool is_vararg = true;
 	};
+
+#endif
 
 	// Lambdas or callables.
 	//
