@@ -19,7 +19,7 @@
 #include "bitwise.hpp"
 #include "enum_name.hpp"
 #include "utf.hpp"
-#include "small_vector.hpp"
+#include "inplace_vector.hpp"
 #include "hexdump.hpp"
 
 // [[Configuration]]
@@ -50,7 +50,7 @@ namespace xstd::fmt {
 		};
 
 		template<typename... Tx>
-		using format_buffer_for = std::conditional_t<( conv_count<Tx...>::value == 0 ), std::monostate, small_vector<std::string, conv_count<Tx...>::value>>;
+		using format_buffer_for = std::conditional_t<( conv_count<Tx...>::value == 0 ), std::monostate, inplace_vector<std::string, conv_count<Tx...>::value>>;
 	};
 	namespace impl {
 		// Fixes the type name to be more friendly.

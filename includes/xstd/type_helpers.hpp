@@ -20,6 +20,10 @@
 #include <functional>
 #include <ranges>
 #include <initializer_list>
+#include <version>
+#if defined( __cpp_lib_inplace_vector )
+	#include <inplace_vector>
+#endif
 
 // [[Configuration]]
 // XSTD_VECTOR_EXT: Enables compiler support for vector extensions.
@@ -308,8 +312,13 @@ namespace xstd {
 
 	// Standard container traits based on checks for specialization.
 	//
+#if defined( __cpp_lib_inplace_vector )
 	template<typename T, size_t N>
-	struct small_vector;
+	using inplace_vector = std::inplace_vector<T, N>;
+#else
+	template<typename T, size_t N>
+	class inplace_vector;
+#endif
 
 	template<template<typename...> typename Tmp, typename>
 	static constexpr bool is_specialization_v = false;
@@ -327,7 +336,7 @@ namespace xstd {
 	template<typename T> concept Variant         = is_specialization_v<std::variant, T>;
 	template<typename T> concept Tuple           = is_specialization_v<std::tuple, T> || is_specialization_v<std::pair, T>;
 	template<typename T> concept Optional        = is_specialization_v<std::optional, T>;
-	template<typename T> concept SmallVector     = is_tn_specialization_v<small_vector, T>;
+	template<typename T> concept InplaceVector   = is_tn_specialization_v<inplace_vector, T>;
 	template<typename T> concept StdSpan         = is_tn_specialization_v<std::span, T>;
 	template<typename T> concept StdArray        = is_tn_specialization_v<std::array, T>;
 	template<typename T> concept StdVector       = is_specialization_v<std::vector, T>;

@@ -2,7 +2,7 @@
 #include <stdint.h>
 #include <optional>
 #include <string_view>
-#include <xstd/small_vector.hpp>
+#include <xstd/inplace_vector.hpp>
 #include <xstd/guid.hpp>
 #include <xstd/result.hpp>
 #include <xstd/text.hpp>
@@ -250,7 +250,7 @@ namespace ia32::smbios
 	struct entry
 	{
 		std::span<const char> data = {};
-		xstd::small_vector<std::string_view, 16> strings = {};
+		xstd::inplace_vector<std::string_view, 16> strings = {};
 
 		// Helpers to read type specific information.
 		//
@@ -285,9 +285,9 @@ namespace ia32::smbios
 	// Parser for the string sets following entries.
 	// - Returns nullopt on failure.
 	//
-	inline static std::optional<xstd::small_vector<std::string_view, 16>> parse_strings( std::string_view& range )
+	inline static std::optional<xstd::inplace_vector<std::string_view, 16>> parse_strings( std::string_view& range )
 	{
-		xstd::small_vector<std::string_view, 16> result = {};
+		xstd::inplace_vector<std::string_view, 16> result = {};
 		while ( !range.empty() )
 		{
 			// Find the next terminator, if no match invalid.
