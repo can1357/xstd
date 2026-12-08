@@ -611,6 +611,11 @@ namespace xstd::simd {
 		template<class V, class T, class... F> concept loadable = vector<V> && transferable<T, typename V::value_type, F...>;
 		template<class V, class R, class... F>
 		concept storable = vector<V> && contiguous<R> && transferable<typename V::value_type, std::ranges::range_value_t<R>, F...> && std::assignable_from<std::ranges::range_reference_t<R>, std::ranges::range_value_t<R>>;
+		// Spans `n` elements with the element type deduced from the pointer. Span CTAD names it
+		// through remove_reference_t, which NVCC's host pass emits as a builtin trait that GCC
+		// rejects in function signatures.
+		//
+		template<class T> FORCE_INLINE constexpr std::span<T> pointer_span( T* first, size_t n ) { return { first, n }; }
 	}
 	// Load from a contiguous range, filling unselected or missing lanes with zero.
 	template<class V = void, detail::contiguous R, class... F, class W = detail::load_result<V, std::ranges::range_value_t<R>>>
@@ -641,22 +646,22 @@ namespace xstd::simd {
 		template<class V = void, std::contiguous_iterator I, class... F, class W = detail::load_result<V, std::iter_value_t<I>>>                                                                                                               \
 		requires detail::loadable<W, std::iter_value_t<I>, F...>                                                                                                                                                                               \
 		FORCE_INLINE constexpr W LOAD( I first, std::iter_difference_t<I> n, flags<F...> f = {} ) {                                                                                                                                            \
-			return LOAD<W>( std::span( first, size_t( n ) ), f );                                                                                                                                                                              \
+			return LOAD<W>( detail::pointer_span( std::to_address( first ), size_t( n ) ), f );                                                                                                                                                \
 		}                                                                                                                                                                                                                                      \
 		template<class V = void, std::contiguous_iterator I, class... F, class W = detail::load_result<V, std::iter_value_t<I>>>                                                                                                               \
 		requires detail::loadable<W, std::iter_value_t<I>, F...>                                                                                                                                                                               \
 		FORCE_INLINE constexpr W LOAD( I first, std::iter_difference_t<I> n, const std::type_identity_t<typename W::mask_type>& k, flags<F...> f = {} ) {                                                                                      \
-			return LOAD<W>( std::span( first, size_t( n ) ), k, f );                                                                                                                                                                           \
+			return LOAD<W>( detail::pointer_span( std::to_address( first ), size_t( n ) ), k, f );                                                                                                                                             \
 		}                                                                                                                                                                                                                                      \
 		template<class V = void, std::contiguous_iterator I, std::sized_sentinel_for<I> S, class... F, class W = detail::load_result<V, std::iter_value_t<I>>>                                                                                 \
 		requires detail::loadable<W, std::iter_value_t<I>, F...>                                                                                                                                                                               \
 		FORCE_INLINE constexpr W LOAD( I first, S last, flags<F...> f = {} ) {                                                                                                                                                                 \
-			return LOAD<W>( std::span( first, last ), f );                                                                                                                                                                                     \
+			return LOAD<W>( detail::pointer_span( std::to_address( first ), size_t( last - first ) ), f );                                                                                                                                     \
 		}                                                                                                                                                                                                                                      \
 		template<class V = void, std::contiguous_iterator I, std::sized_sentinel_for<I> S, class... F, class W = detail::load_result<V, std::iter_value_t<I>>>                                                                                 \
 		requires detail::loadable<W, std::iter_value_t<I>, F...>                                                                                                                                                                               \
 		FORCE_INLINE constexpr W LOAD( I first, S last, const std::type_identity_t<typename W::mask_type>& k, flags<F...> f = {} ) {                                                                                                           \
-			return LOAD<W>( std::span( first, last ), k, f );                                                                                                                                                                                  \
+			return LOAD<W>( detail::pointer_span( std::to_address( first ), size_t( last - first ) ), k, f );                                                                                                                                  \
 		}
 	XSTD_SIMD_LOAD_ITERATORS( unchecked_load )
 	XSTD_SIMD_LOAD_ITERATORS( partial_load )
@@ -701,19 +706,19 @@ namespace xstd::simd {
 	#define XSTD_SIMD_STORE_ITERATORS( STORE )                                                                                                                                                                                                 \
 		template<class T, class A, std::contiguous_iterator I, class... F>                                                                                                                                                                     \
 		FORCE_INLINE constexpr void STORE( const basic_vec<T, A>& v, I first, std::iter_difference_t<I> n, flags<F...> f = {} ) {                                                                                                              \
-			STORE( v, std::span( first, size_t( n ) ), f );                                                                                                                                                                                    \
+			STORE( v, detail::pointer_span( std::to_address( first ), size_t( n ) ), f );                                                                                                                                                      \
 		}                                                                                                                                                                                                                                      \
 		template<class T, class A, std::contiguous_iterator I, class... F>                                                                                                                                                                     \
 		FORCE_INLINE constexpr void STORE( const basic_vec<T, A>& v, I first, std::iter_difference_t<I> n, const std::type_identity_t<typename basic_vec<T, A>::mask_type>& k, flags<F...> f = {} ) {                                          \
-			STORE( v, std::span( first, size_t( n ) ), k, f );                                                                                                                                                                                 \
+			STORE( v, detail::pointer_span( std::to_address( first ), size_t( n ) ), k, f );                                                                                                                                                   \
 		}                                                                                                                                                                                                                                      \
 		template<class T, class A, std::contiguous_iterator I, std::sized_sentinel_for<I> S, class... F>                                                                                                                                       \
 		FORCE_INLINE constexpr void STORE( const basic_vec<T, A>& v, I first, S last, flags<F...> f = {} ) {                                                                                                                                   \
-			STORE( v, std::span( first, last ), f );                                                                                                                                                                                           \
+			STORE( v, detail::pointer_span( std::to_address( first ), size_t( last - first ) ), f );                                                                                                                                           \
 		}                                                                                                                                                                                                                                      \
 		template<class T, class A, std::contiguous_iterator I, std::sized_sentinel_for<I> S, class... F>                                                                                                                                       \
 		FORCE_INLINE constexpr void STORE( const basic_vec<T, A>& v, I first, S last, const std::type_identity_t<typename basic_vec<T, A>::mask_type>& k, flags<F...> f = {} ) {                                                               \
-			STORE( v, std::span( first, last ), k, f );                                                                                                                                                                                        \
+			STORE( v, detail::pointer_span( std::to_address( first ), size_t( last - first ) ), k, f );                                                                                                                                        \
 		}
 	XSTD_SIMD_STORE_ITERATORS( unchecked_store )
 	XSTD_SIMD_STORE_ITERATORS( partial_store )
