@@ -743,9 +743,14 @@ namespace xstd {
 #endif
 	}
 
-	// Extracts types from a parameter pack.
+	// Extracts a type from a parameter pack. Clang advertises pack indexing before C++26 as a
+	// warning-emitting extension, hence the language-mode check.
 	//
-#if !CLANG_COMPILER
+#if __cpp_pack_indexing && __cplusplus > 202302L
+	template<size_t N, typename... Tx> using extract_t = Tx...[ N ];
+#elif __has_builtin( __type_pack_element )
+	template<size_t N, typename... Tx> using extract_t = __type_pack_element<N, Tx...>;
+#else
 	namespace impl {
 		template<size_t N, typename... Tx> struct textract;
 		template<size_t N, typename T, typename... Tx> struct textract<N, T, Tx...> {
@@ -756,14 +761,19 @@ namespace xstd {
 		};
 	};
 	template<size_t N, typename... Tx> using extract_t = typename impl::textract<N, Tx...>::type;
-#else
-	template<size_t N, typename... Tx> using extract_t = __type_pack_element<N, Tx...>;
 #endif
-	template<typename... Tx> using first_of_t                      = extract_t<0, Tx...>;
-	template<typename... Tx> using last_of_t                       = extract_t<sizeof...( Tx ) - 1, Tx...>;
+	template<typename... Tx> using first_of_t = extract_t<0, Tx...>;
+	template<typename... Tx> using last_of_t  = extract_t<sizeof...( Tx ) - 1, Tx...>;
+
+	// Extracts a value from a parameter pack.
+	//
+#if __cpp_pack_indexing && __cplusplus > 202302L
+	template<size_t N, auto... Vx> static constexpr auto extract_v = Vx...[ N ];
+#else
 	template<size_t N, auto... Vx> static constexpr auto extract_v = extract_t<N, const_tag<Vx>...>::value;
-	template<auto... Vx> static constexpr auto first_of_v          = extract_v<0, Vx...>;
-	template<auto... Vx> static constexpr auto last_of_v           = extract_v<sizeof...( Vx ) - 1, Vx...>;
+#endif
+	template<auto... Vx> static constexpr auto first_of_v = extract_v<0, Vx...>;
+	template<auto... Vx> static constexpr auto last_of_v  = extract_v<sizeof...( Vx ) - 1, Vx...>;
 
 	// Replace types within parameter packs.
 	//
