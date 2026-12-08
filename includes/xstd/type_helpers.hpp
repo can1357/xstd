@@ -1243,12 +1243,16 @@ namespace xstd {
 		template<typename Ti, template<typename...> typename Tr, typename T, Ti... I>
 		FLATTEN FORCE_INLINE inline constexpr auto make_tuple_series( T&& f, [[maybe_unused]] std::integer_sequence<Ti, I...> seq ) {
 			if constexpr ( Void<decltype( f( const_tag<( Ti ) 0>{} ) )> ) {
+#if __cpp_expansion_statements >= 202506L
+				template for ( auto tag : { const_tag<I>{}... } ) { f( tag ); }
+#else
 				auto eval = [ & ]<Ti X>( const_tag<X> tag, auto&& self ) FORCE_INLINE {
 					f( tag );
 					if constexpr ( ( X + 1 ) != ( sizeof...( I ) ) )
 						self( const_tag<X + 1>{}, self );
 				};
 				eval( const_tag<Ti( 0 )>{}, eval );
+#endif
 			} else {
 				using Tp = Tr<decltype( f( const_tag<I>{} ) )...>;
 #if MS_COMPILER
@@ -1271,12 +1275,17 @@ namespace xstd {
 			using R = decltype( f( const_tag<( Ti ) 0>{} ) );
 
 			if constexpr ( Void<R> ) {
+#if __cpp_expansion_statements >= 202506L
+				static_assert( sizeof...( I ) != 0 );
+				template for ( auto tag : { const_tag<I>{}... } ) { f( tag ); }
+#else
 				auto eval = [ & ]<Ti X>( const_tag<X> tag, auto&& self ) FORCE_INLINE {
 					f( tag );
 					if constexpr ( ( X + 1 ) != ( sizeof...( I ) ) )
 						self( const_tag<X + 1>{}, self );
 				};
 				eval( const_tag<Ti( 0 )>{}, eval );
+#endif
 			} else {
 #if MS_COMPILER
 				// Needs to be default initializable on MSVC, fuck this.
@@ -1295,6 +1304,14 @@ namespace xstd {
 		}
 		template<typename Ti, typename T, Ti... I>
 		FLATTEN FORCE_INLINE inline constexpr bool make_constant_search( T&& f, [[maybe_unused]] std::integer_sequence<Ti, I...> seq ) {
+#if __cpp_expansion_statements >= 202506L
+			static_assert( sizeof...( I ) != 0 );
+			template for ( auto tag : { const_tag<I>{}... } ) {
+				if ( f( tag ) )
+					return true;
+			}
+			return false;
+#else
 			auto eval = [ & ]<Ti X>( const_tag<X> tag, auto&& self ) FORCE_INLINE {
 				if ( f( tag ) )
 					return true;
@@ -1304,6 +1321,7 @@ namespace xstd {
 					return false;
 			};
 			return eval( const_tag<Ti( 0 )>{}, eval );
+#endif
 		}
 	};
 	template<auto N, template<typename...> typename Tr = std::tuple, typename T>
