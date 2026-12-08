@@ -228,31 +228,31 @@ namespace {
 	}
 
 	void windows() {
-		namespace simd = xstd::impl::utf::simd;
+		namespace lane_ops = xstd::impl::utf::lane_ops;
 		std::array<uint16_t, 79> units{};
 		units[ 15 ] = units[ 32 ] = units[ 77 ] = 0x8000;
 		const std::span<const uint16_t> input{ units };
-		auto hit  = []( xstd::xvec<uint16_t, 16> q ) { return q == uint16_t( 0x8000 ); };
-		auto zero = []( xstd::xvec<uint16_t, 16> q ) { return q == uint16_t( 0 ); };
+		auto hit  = []( xstd::simd::vec<uint16_t, 16> q ) { return q == uint16_t( 0x8000 ); };
+		auto zero = []( xstd::simd::vec<uint16_t, 16> q ) { return q == uint16_t( 0 ); };
 
-		auto [ tail, tail_origin ] = simd::window( input, 72 );
+		auto [ tail, tail_origin ] = lane_ops::window( input, 72 );
 		check( tail_origin == 15 && tail.any( hit ) && tail.bits( hit ) == ( ( 1ull << 62 ) | ( 1ull << 17 ) | 1 ), "overlapped whole window preserves quarter bit order" );
-		auto [ short_window, short_origin ] = simd::window( input.first( 63 ), 1 );
+		auto [ short_window, short_origin ] = lane_ops::window( input.first( 63 ), 1 );
 		check( short_origin == 1 && short_window.bits( hit ) == ( ( 1ull << 31 ) | ( 1ull << 14 ) ), "overlapped short window neither drops nor duplicates hits" );
-		auto [ padded, padded_origin ] = simd::window( input.first( 10 ), 8 );
+		auto [ padded, padded_origin ] = lane_ops::window( input.first( 10 ), 8 );
 		check( padded_origin == 8 && padded.bits( zero ) == 3 && !padded.any( hit ), "padded window clears out-of-bounds lanes" );
 	}
 
 	void ascii_comparison() {
-		namespace simd = xstd::impl::utf::simd;
-		using kind     = simd::cmp_step::kind_t;
+		namespace lane_ops = xstd::impl::utf::lane_ops;
+		using kind         = lane_ops::cmp_step::kind_t;
 		std::array<uint8_t, 33> a;
 		std::array<uint16_t, 33> b;
 		a.fill( 'A' );
 		b.fill( 'a' );
 		size_t advanced = 0;
-		auto eq         = [ & ] { return simd::ascii_eq_u8_u16<16>( a, b, a.size(), true, advanced ); };
-		auto cmp        = [ & ]( bool for_eq ) { return simd::ascii_cmp<uint8_t, uint16_t, 16>( a, b, a.size(), true, for_eq, advanced ); };
+		auto eq         = [ & ] { return lane_ops::ascii_eq_u8_u16<16>( a, b, a.size(), true, advanced ); };
+		auto cmp        = [ & ]( bool for_eq ) { return lane_ops::ascii_cmp<uint8_t, uint16_t, 16>( a, b, a.size(), true, for_eq, advanced ); };
 
 		check( eq().kind == kind::equal && advanced == a.size(), "ASCII equality accepts folded units through an overlapping tail" );
 		b.back()  = 'z';
@@ -271,26 +271,25 @@ namespace {
 	}
 
 	void raw_equality() {
-		namespace simd = xstd::impl::utf::simd;
+		namespace lane_ops = xstd::impl::utf::lane_ops;
 		std::array<uint16_t, 208> a{}, b{};
 		const auto input = std::span<const uint16_t>{ a }.subspan( 1 );
 		auto other       = std::span<uint16_t>{ b }.subspan( 1 );
-		check( simd::raw_eq( input, std::span<const uint16_t>{ other } ), "unaligned equal buffers across 256/128/16-byte chunks and the tail" );
-		check( !simd::raw_eq( input, std::span<const uint16_t>{ other }.first( input.size() - 1 ) ), "raw equality requires the same unit count" );
+		check( lane_ops::raw_eq( input, std::span<const uint16_t>{ other } ), "unaligned equal buffers across 256/128/16-byte chunks and the tail" );
+		check( !lane_ops::raw_eq( input, std::span<const uint16_t>{ other }.first( input.size() - 1 ) ), "raw equality requires the same unit count" );
 		for ( auto& word : other ) {
 			word = 0x100;
-			check( !simd::raw_eq( input, std::span<const uint16_t>{ other } ), "raw equality sees mismatches in every folded segment" );
+			check( !lane_ops::raw_eq( input, std::span<const uint16_t>{ other } ), "raw equality sees mismatches in every folded segment" );
 			word = 0;
 		}
 	}
 
 	bool select_preserves_bits() {
-		using xstd::xvec;
-		const auto yes      = xvec<uint32_t, 4>{ 0x7fc000ab, 0x3f800000, 0x80000000u, 0 };
-		const auto no       = xvec<uint32_t, 4>{ 0, 0xffc00012u, 0, 0xc0000000u };
-		const auto mask     = xvec<int32_t, 4>{ -1, 0, -1, 0 };
-		const auto selected = xstd::vec::select( mask, yes.reinterpret<float>(), no.reinterpret<float>() ).reinterpret<uint32_t>();
-		return selected.equals( xvec<uint32_t, 4>{ 0x7fc000ab, 0xffc00012u, 0x80000000u, 0xc0000000u } );
+		const auto yes      = xstd::simd::unchecked_load<xstd::simd::vec<uint32_t, 4>>( std::array<uint32_t, 4>{ 0x7fc000ab, 0x3f800000, 0x80000000u, 0 } );
+		const auto no       = xstd::simd::unchecked_load<xstd::simd::vec<uint32_t, 4>>( std::array<uint32_t, 4>{ 0, 0xffc00012u, 0, 0xc0000000u } );
+		const auto mask     = xstd::simd::mask<float, 4>( 0b0101u );
+		const auto selected = xstd::simd_bit_cast<uint32_t>( xstd::simd::select( mask, xstd::simd_bit_cast<float>( yes ), xstd::simd_bit_cast<float>( no ) ) );
+		return xstd::simd::all_of( selected == xstd::simd::unchecked_load<xstd::simd::vec<uint32_t, 4>>( std::array<uint32_t, 4>{ 0x7fc000ab, 0xffc00012u, 0x80000000u, 0xc0000000u } ) );
 	}
 
 	template<typename U, size_t N>
@@ -303,7 +302,7 @@ namespace {
 			data[ i ]       = high ? sign : U( sign - 1 );
 			expected |= uint64_t( high ) << i;
 		}
-		return xstd::xvec<U, N>::load( data.data() ).mask() == expected;
+		return xstd::simd_sign_bits( xstd::simd::unchecked_load<xstd::simd::vec<U, N>>( data.data(), N ) ) == expected;
 	}
 }
 

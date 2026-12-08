@@ -1,6 +1,6 @@
 #pragma once
 #include "type_helpers.hpp"
-#include "xvector.hpp"
+#include "simd.hpp"
 #include "formatting.hpp"
 #include <math.h>
 #include <array>
@@ -241,12 +241,12 @@ namespace xstd::math {
 #if XSTD_MATH_USE_X86INTRIN && __XSTD_USE_DP
 		if ( !std::is_constant_evaluated() ) {
 			if constexpr ( Same<typename V::value_type, float> && V::Length == 4 ) {
-				__m128 q1 = v1.to_xvec()._nat;
-				__m128 q2 = v2.to_xvec()._nat;
+				__m128 q1 = xstd::simd_to_native<__m128>( v1.to_simd() );
+				__m128 q2 = xstd::simd_to_native<__m128>( v2.to_simd() );
 				return ( _mm_dp_ps( q1, q2, 0b1111'0001 ) )[ 0 ];
 			} else if constexpr ( Same<typename V::value_type, float> && V::Length == 3 ) {
-				__m128 q1 = v1.to_xvec()._nat;
-				__m128 q2 = v2.to_xvec()._nat;
+				__m128 q1 = xstd::simd_to_native<__m128>( v1.to_simd() );
+				__m128 q2 = xstd::simd_to_native<__m128>( v2.to_simd() );
 				return ( _mm_dp_ps( q1, q2, 0b0111'0001 ) )[ 0 ];
 			}
 		}
@@ -295,13 +295,8 @@ namespace xstd::math {
 			return { R( x ), R( y ) };
 		}
 
-		FORCE_INLINE inline static constexpr vec2_t<T> from_xvec( xvec<T, 4> o ) {
-			if ( std::is_constant_evaluated() )
-				return vec2_t<T>{ o[ 0 ], o[ 1 ] };
-			else
-				return *( const vec2_t<T>* ) &o;
-		}
-		FORCE_INLINE inline constexpr xvec<T, 4> to_xvec() const noexcept { return { x, y, 0, 0 }; }
+		FORCE_INLINE inline static constexpr vec2_t<T> from_simd( xstd::simd::vec<T, 4> o ) { return { o[ 0 ], o[ 1 ] }; }
+		FORCE_INLINE inline constexpr xstd::simd::vec<T, 4> to_simd() const noexcept { return xstd::simd::unchecked_load<xstd::simd::vec<T, 4>>( std::array<T, 4>{ x, y, 0, 0 } ); }
 
 		FORCE_INLINE inline constexpr T& operator[]( size_t n ) {
 			if ( std::is_constant_evaluated() ) {
@@ -405,22 +400,19 @@ namespace xstd::math {
 		FORCE_INLINE inline constexpr vec3_t<R> cast() const {
 			if ( std::is_constant_evaluated() )
 				return { R( x ), R( y ), R( z ) };
-			return vec3_t<R>::from_xvec( to_xvec().template cast<R>() );
+			return vec3_t<R>::from_simd( xstd::simd_cast<R>( to_simd() ) );
 		}
 
 		FORCE_INLINE inline static constexpr vec3_t<T> from( const vec2_t<T>& v, T z = 0 ) {
 			if ( std::is_constant_evaluated() )
 				return { v.x, v.y, z };
-			return from_xvec( v.to_xvec().template shuffle<0, 1, 4, -1>( xvec<T, 4>{ z } ) );
+			return from_simd( xstd::simd_shuffle<0, 1, 4, -1>( v.to_simd(), xstd::simd::vec<T, 4>{ z } ) );
 		}
 
-		FORCE_INLINE inline static constexpr vec3_t<T> from_xvec( xvec<T, 4> o ) {
-			if ( std::is_constant_evaluated() )
-				return vec3_t<T>{ o[ 0 ], o[ 1 ], o[ 2 ] };
-			else
-				return *( const vec3_t<T>* ) &o;
+		FORCE_INLINE inline static constexpr vec3_t<T> from_simd( xstd::simd::vec<T, 4> o ) { return { o[ 0 ], o[ 1 ], o[ 2 ] }; }
+		FORCE_INLINE inline constexpr xstd::simd::vec<T, 4> to_simd( T pad = 0 ) const noexcept {
+			return xstd::simd::vec<T, 4>( [ & ]( auto i ) { return i == 0 ? x : i == 1 ? y : i == 2 ? z : pad; } );
 		}
-		FORCE_INLINE inline constexpr xvec<T, 4> to_xvec( T pad = 0 ) const noexcept { return { x, y, z, pad }; }
 
 		FORCE_INLINE inline constexpr T& operator[]( size_t n ) {
 			if ( std::is_constant_evaluated() ) {
@@ -451,25 +443,25 @@ namespace xstd::math {
 		FORCE_INLINE inline auto tie() { return std::tie( x, y, z ); }
 		FORCE_INLINE inline std::string to_string() const noexcept { return fmt::str( ( Integral<T> ? "{%d, %d, %d}" : "{%f, %f, %f}" ), x, y, z ); }
 
-		FORCE_INLINE inline constexpr vec3_t operator+( T f ) const noexcept { return from_xvec( to_xvec() + f ); }
-		FORCE_INLINE inline constexpr vec3_t operator-( T f ) const noexcept { return from_xvec( to_xvec() - f ); }
-		FORCE_INLINE inline constexpr vec3_t operator*( T f ) const noexcept { return from_xvec( to_xvec() * f ); }
-		FORCE_INLINE inline constexpr vec3_t operator/( T f ) const noexcept { return from_xvec( to_xvec() / f ); }
-		FORCE_INLINE inline constexpr vec3_t operator+( const vec3_t& o ) const noexcept { return from_xvec( to_xvec() + o.to_xvec() ); }
-		FORCE_INLINE inline constexpr vec3_t operator-( const vec3_t& o ) const noexcept { return from_xvec( to_xvec() - o.to_xvec() ); }
-		FORCE_INLINE inline constexpr vec3_t operator*( const vec3_t& o ) const noexcept { return from_xvec( to_xvec() * o.to_xvec() ); }
-		FORCE_INLINE inline constexpr vec3_t operator/( const vec3_t& o ) const noexcept { return from_xvec( to_xvec() / o.to_xvec() ); }
-		FORCE_INLINE inline friend constexpr vec3_t operator+( T f, const vec3_t& o ) noexcept { return from_xvec( o.to_xvec() + f ); }
-		FORCE_INLINE inline friend constexpr vec3_t operator-( T f, const vec3_t& o ) noexcept { return from_xvec( -o.to_xvec() + f ); }
-		FORCE_INLINE inline friend constexpr vec3_t operator*( T f, const vec3_t& o ) noexcept { return from_xvec( o.to_xvec() * f ); }
-		FORCE_INLINE inline friend constexpr vec3_t operator/( T f, const vec3_t& o ) noexcept { return from_xvec( fill( f ).to_xvec() / o.to_xvec() ); }
-		FORCE_INLINE inline constexpr vec3_t operator-() const noexcept { return from_xvec( -to_xvec() ); }
-		FORCE_INLINE inline constexpr T reduce_add() const noexcept { return vec::reduce_add( to_xvec( 0 ) ); }
-		FORCE_INLINE inline constexpr T reduce_mul() const noexcept { return vec::reduce_mul( to_xvec( 1 ) ); }
-		FORCE_INLINE inline constexpr T reduce_min() const noexcept { return vec::reduce_min( to_xvec( z ) ); }
-		FORCE_INLINE inline constexpr T reduce_max() const noexcept { return vec::reduce_max( to_xvec( z ) ); }
-		FORCE_INLINE inline constexpr vec3_t min_element( const vec3_t& o ) const noexcept { return from_xvec( ( vec::min ) ( to_xvec(), o.to_xvec() ) ); }
-		FORCE_INLINE inline constexpr vec3_t max_element( const vec3_t& o ) const noexcept { return from_xvec( ( vec::max ) ( to_xvec(), o.to_xvec() ) ); }
+		FORCE_INLINE inline constexpr vec3_t operator+( T f ) const noexcept { return from_simd( to_simd() + f ); }
+		FORCE_INLINE inline constexpr vec3_t operator-( T f ) const noexcept { return from_simd( to_simd() - f ); }
+		FORCE_INLINE inline constexpr vec3_t operator*( T f ) const noexcept { return from_simd( to_simd() * f ); }
+		FORCE_INLINE inline constexpr vec3_t operator/( T f ) const noexcept { return from_simd( to_simd() / f ); }
+		FORCE_INLINE inline constexpr vec3_t operator+( const vec3_t& o ) const noexcept { return from_simd( to_simd() + o.to_simd() ); }
+		FORCE_INLINE inline constexpr vec3_t operator-( const vec3_t& o ) const noexcept { return from_simd( to_simd() - o.to_simd() ); }
+		FORCE_INLINE inline constexpr vec3_t operator*( const vec3_t& o ) const noexcept { return from_simd( to_simd() * o.to_simd() ); }
+		FORCE_INLINE inline constexpr vec3_t operator/( const vec3_t& o ) const noexcept { return from_simd( to_simd() / o.to_simd() ); }
+		FORCE_INLINE inline friend constexpr vec3_t operator+( T f, const vec3_t& o ) noexcept { return from_simd( o.to_simd() + f ); }
+		FORCE_INLINE inline friend constexpr vec3_t operator-( T f, const vec3_t& o ) noexcept { return from_simd( -o.to_simd() + f ); }
+		FORCE_INLINE inline friend constexpr vec3_t operator*( T f, const vec3_t& o ) noexcept { return from_simd( o.to_simd() * f ); }
+		FORCE_INLINE inline friend constexpr vec3_t operator/( T f, const vec3_t& o ) noexcept { return from_simd( fill( f ).to_simd() / o.to_simd() ); }
+		FORCE_INLINE inline constexpr vec3_t operator-() const noexcept { return from_simd( -to_simd() ); }
+		FORCE_INLINE inline constexpr T reduce_add() const noexcept { return xstd::simd::reduce( to_simd( 0 ) ); }
+		FORCE_INLINE inline constexpr T reduce_mul() const noexcept { return xstd::simd::reduce( to_simd( 1 ), std::multiplies<>{} ); }
+		FORCE_INLINE inline constexpr T reduce_min() const noexcept { return xstd::simd::reduce_min( to_simd( z ) ); }
+		FORCE_INLINE inline constexpr T reduce_max() const noexcept { return xstd::simd::reduce_max( to_simd( z ) ); }
+		FORCE_INLINE inline constexpr vec3_t min_element( const vec3_t& o ) const noexcept { return from_simd( ( xstd::simd::min ) ( to_simd(), o.to_simd() ) ); }
+		FORCE_INLINE inline constexpr vec3_t max_element( const vec3_t& o ) const noexcept { return from_simd( ( xstd::simd::max ) ( to_simd(), o.to_simd() ) ); }
 
 		FORCE_INLINE inline constexpr vec3_t& operator+=( T f ) noexcept {
 			*this = ( *this + f );
@@ -528,31 +520,21 @@ namespace xstd::math {
 		FORCE_INLINE inline constexpr vec4_t<R> cast() const {
 			if ( std::is_constant_evaluated() )
 				return { R( x ), R( y ), R( z ), R( w ) };
-			return vec4_t<R>::from_xvec( to_xvec().template cast<R>() );
+			return vec4_t<R>::from_simd( xstd::simd_cast<R>( to_simd() ) );
 		}
 
 		FORCE_INLINE inline static constexpr vec4_t<T> from( const vec2_t<T>& v, T z = 0, T w = 1 ) {
 			if ( std::is_constant_evaluated() )
 				return { v.x, v.y, z, w };
-			return from_xvec( v.to_xvec().template shuffle<0, 1, 4, 5>( xvec<T, 4>{ z, w } ) );
+			return from_simd( xstd::simd_shuffle<0, 1, 4, 5>( v.to_simd(), xstd::simd::unchecked_load<xstd::simd::vec<T, 4>>( std::array<T, 4>{ z, w, T{}, T{} } ) ) );
 		}
 		FORCE_INLINE inline static constexpr vec4_t<T> from( const vec3_t<T>& v, T w = 1 ) {
 			if ( std::is_constant_evaluated() )
 				return { v.x, v.y, v.z, w };
-			return from_xvec( v.to_xvec().template shuffle<0, 1, 2, 4>( xvec<T, 4>{ w } ) );
+			return from_simd( xstd::simd_shuffle<0, 1, 2, 4>( v.to_simd(), xstd::simd::vec<T, 4>{ w } ) );
 		}
-		FORCE_INLINE inline static constexpr vec4_t<T> from_xvec( xvec<T, 4> o ) {
-			if ( std::is_constant_evaluated() )
-				return vec4_t<T>{ o[ 0 ], o[ 1 ], o[ 2 ], o[ 3 ] };
-			vec4_t r;
-			xstd::store_misaligned( &r, o );
-			return r;
-		}
-		FORCE_INLINE inline constexpr xvec<T, 4> to_xvec() const noexcept {
-			if ( std::is_constant_evaluated() )
-				return { x, y, z, w };
-			return xstd::load_misaligned<xvec<T, 4>>( this );
-		}
+		FORCE_INLINE inline static constexpr vec4_t<T> from_simd( xstd::simd::vec<T, 4> o ) { return { o[ 0 ], o[ 1 ], o[ 2 ], o[ 3 ] }; }
+		FORCE_INLINE inline constexpr xstd::simd::vec<T, 4> to_simd() const noexcept { return xstd::simd::unchecked_load<xstd::simd::vec<T, 4>>( std::array<T, 4>{ x, y, z, w } ); }
 
 		FORCE_INLINE inline constexpr T& operator[]( size_t n ) {
 			if ( std::is_constant_evaluated() ) {
@@ -585,30 +567,30 @@ namespace xstd::math {
 		FORCE_INLINE inline constexpr vec3_t<T> xyz() const noexcept {
 			if ( std::is_constant_evaluated() )
 				return { x, y, z };
-			return vec3_t<T>::from_xvec( to_xvec() );
+			return vec3_t<T>::from_simd( to_simd() );
 		}
 		FORCE_INLINE inline auto tie() { return std::tie( x, y, z, w ); }
 		FORCE_INLINE inline std::string to_string() const noexcept { return fmt::str( ( Integral<T> ? "{%d, %d, %d, %f}" : "{%f, %f, %f, %f}" ), x, y, z, w ); }
 
-		FORCE_INLINE inline constexpr vec4_t operator+( T f ) const noexcept { return from_xvec( to_xvec() + f ); }
-		FORCE_INLINE inline constexpr vec4_t operator-( T f ) const noexcept { return from_xvec( to_xvec() - f ); }
-		FORCE_INLINE inline constexpr vec4_t operator*( T f ) const noexcept { return from_xvec( to_xvec() * f ); }
-		FORCE_INLINE inline constexpr vec4_t operator/( T f ) const noexcept { return from_xvec( to_xvec() / f ); }
-		FORCE_INLINE inline constexpr vec4_t operator+( const vec4_t& o ) const noexcept { return from_xvec( to_xvec() + o.to_xvec() ); }
-		FORCE_INLINE inline constexpr vec4_t operator-( const vec4_t& o ) const noexcept { return from_xvec( to_xvec() - o.to_xvec() ); }
-		FORCE_INLINE inline constexpr vec4_t operator*( const vec4_t& o ) const noexcept { return from_xvec( to_xvec() * o.to_xvec() ); }
-		FORCE_INLINE inline constexpr vec4_t operator/( const vec4_t& o ) const noexcept { return from_xvec( to_xvec() / o.to_xvec() ); }
-		FORCE_INLINE inline friend constexpr vec4_t operator+( T f, const vec4_t& o ) noexcept { return from_xvec( o.to_xvec() + f ); }
-		FORCE_INLINE inline friend constexpr vec4_t operator-( T f, const vec4_t& o ) noexcept { return from_xvec( -o.to_xvec() + f ); }
-		FORCE_INLINE inline friend constexpr vec4_t operator*( T f, const vec4_t& o ) noexcept { return from_xvec( o.to_xvec() * f ); }
-		FORCE_INLINE inline friend constexpr vec4_t operator/( T f, const vec4_t& o ) noexcept { return from_xvec( fill( f ).to_xvec() / o.to_xvec() ); }
-		FORCE_INLINE inline constexpr vec4_t operator-() const noexcept { return from_xvec( -to_xvec() ); }
-		FORCE_INLINE inline constexpr T reduce_add() const noexcept { return vec::reduce_add( to_xvec() ); }
-		FORCE_INLINE inline constexpr T reduce_mul() const noexcept { return vec::reduce_mul( to_xvec() ); }
-		FORCE_INLINE inline constexpr T reduce_min() const noexcept { return vec::reduce_min( to_xvec() ); }
-		FORCE_INLINE inline constexpr T reduce_max() const noexcept { return vec::reduce_max( to_xvec() ); }
-		FORCE_INLINE inline constexpr vec4_t min_element( const vec4_t& o ) const noexcept { return from_xvec( ( vec::min ) ( to_xvec(), o.to_xvec() ) ); }
-		FORCE_INLINE inline constexpr vec4_t max_element( const vec4_t& o ) const noexcept { return from_xvec( ( vec::max ) ( to_xvec(), o.to_xvec() ) ); }
+		FORCE_INLINE inline constexpr vec4_t operator+( T f ) const noexcept { return from_simd( to_simd() + f ); }
+		FORCE_INLINE inline constexpr vec4_t operator-( T f ) const noexcept { return from_simd( to_simd() - f ); }
+		FORCE_INLINE inline constexpr vec4_t operator*( T f ) const noexcept { return from_simd( to_simd() * f ); }
+		FORCE_INLINE inline constexpr vec4_t operator/( T f ) const noexcept { return from_simd( to_simd() / f ); }
+		FORCE_INLINE inline constexpr vec4_t operator+( const vec4_t& o ) const noexcept { return from_simd( to_simd() + o.to_simd() ); }
+		FORCE_INLINE inline constexpr vec4_t operator-( const vec4_t& o ) const noexcept { return from_simd( to_simd() - o.to_simd() ); }
+		FORCE_INLINE inline constexpr vec4_t operator*( const vec4_t& o ) const noexcept { return from_simd( to_simd() * o.to_simd() ); }
+		FORCE_INLINE inline constexpr vec4_t operator/( const vec4_t& o ) const noexcept { return from_simd( to_simd() / o.to_simd() ); }
+		FORCE_INLINE inline friend constexpr vec4_t operator+( T f, const vec4_t& o ) noexcept { return from_simd( o.to_simd() + f ); }
+		FORCE_INLINE inline friend constexpr vec4_t operator-( T f, const vec4_t& o ) noexcept { return from_simd( -o.to_simd() + f ); }
+		FORCE_INLINE inline friend constexpr vec4_t operator*( T f, const vec4_t& o ) noexcept { return from_simd( o.to_simd() * f ); }
+		FORCE_INLINE inline friend constexpr vec4_t operator/( T f, const vec4_t& o ) noexcept { return from_simd( fill( f ).to_simd() / o.to_simd() ); }
+		FORCE_INLINE inline constexpr vec4_t operator-() const noexcept { return from_simd( -to_simd() ); }
+		FORCE_INLINE inline constexpr T reduce_add() const noexcept { return xstd::simd::reduce( to_simd() ); }
+		FORCE_INLINE inline constexpr T reduce_mul() const noexcept { return xstd::simd::reduce( to_simd(), std::multiplies<>{} ); }
+		FORCE_INLINE inline constexpr T reduce_min() const noexcept { return xstd::simd::reduce_min( to_simd() ); }
+		FORCE_INLINE inline constexpr T reduce_max() const noexcept { return xstd::simd::reduce_max( to_simd() ); }
+		FORCE_INLINE inline constexpr vec4_t min_element( const vec4_t& o ) const noexcept { return from_simd( ( xstd::simd::min ) ( to_simd(), o.to_simd() ) ); }
+		FORCE_INLINE inline constexpr vec4_t max_element( const vec4_t& o ) const noexcept { return from_simd( ( xstd::simd::max ) ( to_simd(), o.to_simd() ) ); }
 
 		FORCE_INLINE inline constexpr vec4_t& operator+=( T f ) noexcept {
 			*this = ( *this + f );
@@ -649,15 +631,15 @@ namespace xstd::math {
 
 		template<int A, int B, int C, int D>
 		FORCE_INLINE inline constexpr vec4_t shuffle( const vec4_t& o ) const noexcept {
-			return from_xvec( to_xvec().template shuffle<A, B, C, D>( o.to_xvec() ) );
+			return from_simd( xstd::simd_shuffle<A, B, C, D>( to_simd(), o.to_simd() ) );
 		}
 		template<int A, int B, int C, int D>
 		FORCE_INLINE inline constexpr vec4_t shuffle( const vec3_t<T>& o ) const noexcept {
-			return from_xvec( to_xvec().template shuffle<A, B, C, D>( o.to_xvec() ) );
+			return from_simd( xstd::simd_shuffle<A, B, C, D>( to_simd(), o.to_simd() ) );
 		}
 		template<int A, int B, int C, int D>
 		FORCE_INLINE inline constexpr vec4_t shuffle( const vec2_t<T>& o ) const noexcept {
-			return from_xvec( to_xvec().template shuffle<A, B, C, D>( o.to_xvec() ) );
+			return from_simd( xstd::simd_shuffle<A, B, C, D>( to_simd(), o.to_simd() ) );
 		}
 
 		template<typename F>
@@ -689,42 +671,34 @@ namespace xstd::math {
 	//
 	template<Float F = fp_t>
 	CONST_FN FORCE_INLINE inline constexpr vec4_t<F> vec_abs( const vec4_t<F>& vec ) {
-#if __has_vector_builtin( __builtin_elementwise_abs )
 		if ( !std::is_constant_evaluated() )
-			return vec4_t<F>::from_xvec( xvec<F, 4>{ std::in_place, __builtin_elementwise_abs( vec.to_xvec()._nat ) } );
-#endif
+			return vec4_t<F>::from_simd( xstd::simd::abs( vec.to_simd() ) );
 		return { fabs( vec.x ), fabs( vec.y ), fabs( vec.z ), fabs( vec.w ) };
 	}
 	template<Float F = fp_t>
 	CONST_FN FORCE_INLINE inline constexpr vec4_t<F> vec_ceil( const vec4_t<F>& vec ) {
-#if __has_vector_builtin( __builtin_elementwise_ceil )
 		if ( !std::is_constant_evaluated() )
-			return vec4_t<F>::from_xvec( xvec<F, 4>{ std::in_place, __builtin_elementwise_ceil( vec.to_xvec()._nat ) } );
-#endif
+			return vec4_t<F>::from_simd( xstd::simd::ceil( vec.to_simd() ) );
 		return { fceil( vec.x ), fceil( vec.y ), fceil( vec.z ), fceil( vec.w ) };
 	}
 	template<Float F = fp_t>
 	CONST_FN FORCE_INLINE inline constexpr vec4_t<F> vec_floor( const vec4_t<F>& vec ) {
-#if __has_vector_builtin( __builtin_elementwise_floor )
 		if ( !std::is_constant_evaluated() )
-			return vec4_t<F>::from_xvec( xvec<F, 4>{ std::in_place, __builtin_elementwise_floor( vec.to_xvec()._nat ) } );
-#endif
+			return vec4_t<F>::from_simd( xstd::simd::floor( vec.to_simd() ) );
 		return { ffloor( vec.x ), ffloor( vec.y ), ffloor( vec.z ), ffloor( vec.w ) };
 	}
 	template<Float F = fp_t>
 	CONST_FN FORCE_INLINE inline constexpr vec4_t<F> vec_round( const vec4_t<F>& vec ) {
-#if __has_vector_builtin( __builtin_elementwise_roundeven )
+#if XSTD_VECTOR_EXT && __has_builtin( __builtin_elementwise_roundeven )
 		if ( !std::is_constant_evaluated() )
-			return vec4_t<F>::from_xvec( xvec<F, 4>{ std::in_place, __builtin_elementwise_roundeven( vec.to_xvec()._nat ) } );
+			return vec4_t<F>::from_simd( xstd::simd_from_native<xstd::simd::vec<F, 4>>( __builtin_elementwise_roundeven( xstd::simd_to_native<xstd::native_vector<F, 4>>( vec.to_simd() ) ) ) );
 #endif
 		return { fround( vec.x ), fround( vec.y ), fround( vec.z ), fround( vec.w ) };
 	}
 	template<Float F = fp_t>
 	CONST_FN FORCE_INLINE inline constexpr vec4_t<F> vec_trunc( const vec4_t<F>& vec ) {
-#if __has_vector_builtin( __builtin_elementwise_trunc )
 		if ( !std::is_constant_evaluated() )
-			return vec4_t<F>::from_xvec( xvec<F, 4>{ std::in_place, __builtin_elementwise_trunc( vec.to_xvec()._nat ) } );
-#endif
+			return vec4_t<F>::from_simd( xstd::simd::trunc( vec.to_simd() ) );
 		return { ftrunc( vec.x ), ftrunc( vec.y ), ftrunc( vec.z ), ftrunc( vec.w ) };
 	}
 	template<Float F = fp_t>
@@ -736,20 +710,20 @@ namespace xstd::math {
 	CONST_FN FORCE_INLINE inline constexpr vec4_t<F> vec_xorsgn( const vec4_t<F>& a, const vec4_t<F>& b ) {
 		using U = convert_uint_t<F>;
 		if ( !std::is_constant_evaluated() )
-			return vec4_t<F>::from_xvec( ( a.to_xvec().template reinterpret<U>() ^ b.to_xvec().template reinterpret<U>() ).template reinterpret<F>() );
+			return vec4_t<F>::from_simd( xstd::simd_bit_cast<F>( ( xstd::simd_bit_cast<U>( a.to_simd() ) ^ xstd::simd_bit_cast<U>( b.to_simd() ) ) ) );
 		return { fxorsgn( a.x, b.x ), fxorsgn( a.y, b.y ), fxorsgn( a.z, b.z ), fxorsgn( a.w, b.w ) };
 	}
 	template<Float F = fp_t>
 	CONST_FN FORCE_INLINE inline constexpr vec4_t<F> vec_copysign( const vec4_t<F>& a, const vec4_t<F>& b ) {
 		if ( !std::is_constant_evaluated() ) {
 			if constexpr ( std::is_same_v<F, float> ) {
-				auto va = a.to_xvec().template reinterpret<uint32_t>() & 0x7FFFFFFF;
-				auto vb = b.to_xvec().template reinterpret<uint32_t>() & 0x80000000;
-				return vec4_t<F>::from_xvec( ( va | vb ).template reinterpret<float>() );
+				auto va = xstd::simd_bit_cast<uint32_t>( a.to_simd() ) & uint32_t( 0x7FFFFFFF );
+				auto vb = xstd::simd_bit_cast<uint32_t>( b.to_simd() ) & 0x80000000;
+				return vec4_t<F>::from_simd( xstd::simd_bit_cast<float>( ( va | vb ) ) );
 			} else if constexpr ( std::is_same_v<F, double> ) {
-				auto va = a.to_xvec().template reinterpret<uint64_t>() & 0x7FFFFFFFFFFFFFFF;
-				auto vb = b.to_xvec().template reinterpret<uint64_t>() & 0x8000000000000000;
-				return vec4_t<F>::from_xvec( ( va | vb ).template reinterpret<double>() );
+				auto va = xstd::simd_bit_cast<uint64_t>( a.to_simd() ) & uint64_t( 0x7FFFFFFFFFFFFFFF );
+				auto vb = xstd::simd_bit_cast<uint64_t>( b.to_simd() ) & uint64_t( 0x8000000000000000 );
+				return vec4_t<F>::from_simd( xstd::simd_bit_cast<double>( ( va | vb ) ) );
 			}
 		}
 		return { fcopysign( a.x, b.x ), fcopysign( a.y, b.y ), fcopysign( a.z, b.z ), fcopysign( a.w, b.w ) };
@@ -757,19 +731,13 @@ namespace xstd::math {
 	template<Float F = fp_t>
 	CONST_FN FORCE_INLINE inline constexpr vec4_t<F> vec_ifsgn( const vec4_t<F>& a, const vec4_t<F>& b ) {
 		if ( !std::is_constant_evaluated() ) {
-			using U = convert_uint_t<F>;
-			using I = convert_int_t<F>;
-			auto va = a.to_xvec().template reinterpret<U>();
-			auto vb = ( b.to_xvec() < 0 ).template cast<I>();
-			return vec4_t<F>::from_xvec( ( va & vb ).template reinterpret<F>() );
+			return vec4_t<F>::from_simd( xstd::simd::select( b.to_simd() < F( 0 ), a.to_simd(), xstd::simd::vec<F, 4>{} ) );
 		}
 		return { fifsgn( a.x, b.x ), fifsgn( a.y, b.y ), fifsgn( a.z, b.z ), fifsgn( a.w, b.w ) };
 	}
 	template<Float F = fp_t> CONST_FN FORCE_INLINE inline vec4_t<F> vec_sqrt( const vec4_t<F>& vec ) {
-#if __has_vector_builtin( __builtin_elementwise_sqrt )
 		if ( !std::is_constant_evaluated() )
-			return vec4_t<F>::from_xvec( xvec<F, 4>{ std::in_place, __builtin_elementwise_sqrt( vec.to_xvec()._nat ) } );
-#endif
+			return vec4_t<F>::from_simd( xstd::simd::sqrt( vec.to_simd() ) );
 		return { fsqrt( vec.x ), fsqrt( vec.y ), fsqrt( vec.z ), fsqrt( vec.w ) };
 	}
 	template<Float F = fp_t> CONST_FN FORCE_INLINE inline vec4_t<F> vec_pow( const vec4_t<F>& a, F x ) { return { fpow( a.x, x ), fpow( a.y, x ), fpow( a.z, x ), fpow( a.w, x ) }; }
@@ -842,10 +810,10 @@ namespace xstd::math {
 	//
 	template<Float F = fp_t>
 	FORCE_INLINE inline constexpr vec3_t<F> cross( const vec3_t<F>& v1, const vec3_t<F>& v2 ) {
-		auto x1  = v1.to_xvec();
-		auto x2  = v2.to_xvec();
-		auto res = ( x1 * x2.template shuffle<1, 2, 0, 3>( x2 ) ) - ( x2 * x1.template shuffle<1, 2, 0, 3>( x1 ) );
-		return vec3_t<F>::from_xvec( res.template shuffle<1, 2, 0, 3>( res ) );
+		auto x1  = v1.to_simd();
+		auto x2  = v2.to_simd();
+		auto res = ( x1 * xstd::simd_shuffle<1, 2, 0, 3>( x2, x2 ) ) - ( x2 * xstd::simd_shuffle<1, 2, 0, 3>( x1, x1 ) );
+		return vec3_t<F>::from_simd( xstd::simd_shuffle<1, 2, 0, 3>( res, res ) );
 	}
 	template<Float F = fp_t>
 	FORCE_INLINE inline constexpr vec4_t<F> cross( const vec4_t<F>& v1, const vec4_t<F>& v2, const vec4_t<F>& v3 ) {
@@ -986,16 +954,16 @@ namespace xstd::math {
 #if XSTD_MATH_USE_X86INTRIN
 			if constexpr ( std::is_same_v<F, float> ) {
 				if ( !std::is_constant_evaluated() && !xstd::is_consteval( *this ) ) {
-					auto xyzw  = v.to_xvec();
-					__m256 vxy = xyzw.template shuffle<0, 0, 0, 0, 1, 1, 1, 1>( xyzw )._nat;
-					__m256 vzw = xyzw.template shuffle<2, 2, 2, 2, 3, 3, 3, 3>( xyzw )._nat;
+					auto xyzw  = v.to_simd();
+					__m256 vxy = xstd::simd_to_native<__m256>( xstd::simd_shuffle<0, 0, 0, 0, 1, 1, 1, 1>( xyzw, xyzw ) );
+					__m256 vzw = xstd::simd_to_native<__m256>( xstd::simd_shuffle<2, 2, 2, 2, 3, 3, 3, 3>( xyzw, xyzw ) );
 
 					__m256 vrlh = _mm256_mul_ps( vxy, _mm256_loadu_ps( ( const float* ) &m[ 0 ] ) );
 					vrlh        = _mm256_fmadd_ps( vzw, _mm256_loadu_ps( ( const float* ) &m[ 2 ] ), vrlh );
 
 					auto vrl = _mm256_extractf128_ps( vrlh, 0 );
 					auto vrh = _mm256_extractf128_ps( vrlh, 1 );
-					return vec4f::from_xvec( xvec<float, 4>{ std::in_place_t{}, _mm_add_ps( vrl, vrh ) } );
+					return vec4f::from_simd( xstd::simd_from_native<xstd::simd::vec<float, 4>>( _mm_add_ps( vrl, vrh ) ) );
 				}
 			}
 #endif
@@ -1009,17 +977,17 @@ namespace xstd::math {
 #if XSTD_MATH_USE_X86INTRIN
 			if constexpr ( std::is_same_v<F, float> ) {
 				if ( !std::is_constant_evaluated() && !xstd::is_consteval( *this ) ) {
-					xvec<float, 4> one{ 1.0f };
-					auto xyzw  = v.to_xvec();
-					__m256 vxy = xyzw.template shuffle<0, 0, 0, 0, 1, 1, 1, 1>( xyzw )._nat;
-					__m256 vzw = xyzw.template shuffle<2, 2, 2, 2, 4, 4, 4, 4>( one )._nat;
+					xstd::simd::vec<float, 4> one{ 1.0f };
+					auto xyzw  = v.to_simd();
+					__m256 vxy = xstd::simd_to_native<__m256>( xstd::simd_shuffle<0, 0, 0, 0, 1, 1, 1, 1>( xyzw, xyzw ) );
+					__m256 vzw = xstd::simd_to_native<__m256>( xstd::simd_shuffle<2, 2, 2, 2, 4, 4, 4, 4>( xyzw, one ) );
 
 					__m256 vrlh = _mm256_mul_ps( vxy, _mm256_loadu_ps( ( const float* ) &m[ 0 ] ) );
 					vrlh        = _mm256_fmadd_ps( vzw, _mm256_loadu_ps( ( const float* ) &m[ 2 ] ), vrlh );
 
 					auto vrl = _mm256_extractf128_ps( vrlh, 0 );
 					auto vrh = _mm256_extractf128_ps( vrlh, 1 );
-					return vec4f::from_xvec( xvec<float, 4>{ std::in_place_t{}, _mm_add_ps( vrl, vrh ) } );
+					return vec4f::from_simd( xstd::simd_from_native<xstd::simd::vec<float, 4>>( _mm_add_ps( vrl, vrh ) ) );
 				}
 			}
 #endif
@@ -1029,7 +997,7 @@ namespace xstd::math {
 			r += m[ 3 ];
 			return r;
 		}
-		FORCE_INLINE inline constexpr vec3_t<F> operator*( const vec3_t<F>& v ) const noexcept { return apply_no_w( vec::from_xvec( v.to_xvec() ) ).xyz(); }
+		FORCE_INLINE inline constexpr vec3_t<F> operator*( const vec3_t<F>& v ) const noexcept { return apply_no_w( vec::from_simd( v.to_simd() ) ).xyz(); }
 
 		// Offset by scalar.
 		//
@@ -1151,10 +1119,10 @@ namespace xstd::math {
 		template<typename O>
 		FORCE_INLINE inline constexpr mat4x4_t<O> cast() const {
 			return {
-				m[ 0 ].template cast<O>(),
-				m[ 1 ].template cast<O>(),
-				m[ 2 ].template cast<O>(),
-				m[ 3 ].template cast<O>(),
+				xstd::simd_cast<O>( m[ 0 ] ),
+				xstd::simd_cast<O>( m[ 1 ] ),
+				xstd::simd_cast<O>( m[ 2 ] ),
+				xstd::simd_cast<O>( m[ 3 ] ),
 			};
 		}
 		template<typename F2>

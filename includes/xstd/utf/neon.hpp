@@ -7,7 +7,11 @@
 	#include <optional>
 	#include <span>
 	#include <utility>
-	#include "../xvector.hpp"
+	#if MS_COMPILER
+		#include <arm64_neon.h>
+	#else
+		#include <arm_neon.h>
+	#endif
 
 namespace xstd::impl::utf::neon {
 	// Narrows 64 ASCII units with one horizontal test for the whole block.

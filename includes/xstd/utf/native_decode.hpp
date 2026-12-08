@@ -11,16 +11,15 @@ namespace xstd::impl::utf::native {
 	inline constexpr size_t ASCII_WIDE      = 32;
 
 	// Loads or stores N units at the given offset. The caller supplies the range.
-	//
 	template<typename U, size_t N>
-	FORCE_INLINE inline xvec<U, N> ld( std::span<const U> data, size_t at ) {
-		return xvec<U, N>::load( data.data() + at );
+	FORCE_INLINE inline xstd::simd::vec<U, N> ld( std::span<const U> data, size_t at ) {
+		return xstd::simd::unchecked_load<xstd::simd::vec<U, N>>( data.data() + at, N );
 	}
-	template<typename U, size_t N>
-	FORCE_INLINE inline void st( std::span<U> data, size_t at, xvec<U, N> v ) {
-		store_misaligned( data.data() + at, v._nat );
+	template<typename U, typename Abi>
+	FORCE_INLINE inline void st( std::span<U> data, size_t at, const xstd::simd::basic_vec<U, Abi>& v ) {
+		xstd::simd::unchecked_store( v, data.data() + at, v.size() );
 	}
-	FORCE_INLINE inline xvec<uint8_t, 16> shuffle_u8x16( xvec<uint8_t, 16> input, const std::array<uint8_t, 16>& indexes ) { return kernel::shuffle_u8x16( input, indexes ); }
+	using kernel::shuffle_u8x16;
 
 	template<codec::encoding F, codec::encoding T>
 	FORCE_INLINE inline bool scalar_step( std::span<const typename F::unit> src, std::span<typename T::unit> dst, size_t& read, size_t& written ) {
@@ -46,32 +45,31 @@ namespace xstd::impl::utf::native {
 		if ( src.size() - i < N || dst.size() - o < N )
 			return std::nullopt;
 		const auto v = ld<uint8_t, N>( src, i );
-		st( dst, o, vec::cast<U>( v ) );
-		const auto non_ascii = ( v > 0x7f ).mask();
+		st( dst, o, xstd::simd_cast<U>( v ) );
+		const auto non_ascii = ( v > uint8_t( 0x7f ) ).to_ullong();
 		return non_ascii ? size_t( lsb( non_ascii ) ) : N;
 	}
 
 	// Bit p is set when byte p + 1 does not continue a sequence.
-	//
-	FORCE_INLINE inline size_t utf8_eoc_index( xvec<uint8_t, 16> v ) {
-		const auto cont = ( ( v >= 0x80 ) & ( v < 0xc0 ) ).mask();
+	FORCE_INLINE inline size_t utf8_eoc_index( xstd::simd::vec<uint8_t, 16> v ) {
+		const auto cont = ( ( v >= uint8_t( 0x80 ) ) & ( v < uint8_t( 0xc0 ) ) ).to_ullong();
 		return ( ~cont >> 1 ) & 0x0fff;
 	}
 
 	// Validates six one/two-byte sequences in a table-shuffled window.
 	//
-	FORCE_INLINE inline std::optional<xvec<uint16_t, 8>> decode_utf8_1_2_row( xvec<uint8_t, 16> v, const tables::utf8_one_two& row ) {
-		const auto words       = shuffle_u8x16( v, row.shuffle ).reinterpret<uint16_t>();
-		const auto low         = words & 0xff;
+	FORCE_INLINE inline std::optional<xstd::simd::vec<uint16_t, 8>> decode_utf8_1_2_row( xstd::simd::vec<uint8_t, 16> v, const tables::utf8_one_two& row ) {
+		const auto words       = xstd::simd_bit_cast<uint16_t>( shuffle_u8x16( v, row.shuffle ) );
+		const auto low         = words & uint16_t( 0xff );
 		const auto high        = words >> 8;
-		const auto ascii       = high == 0;
-		const auto valid_ascii = low <= 0x7f;
-		const auto valid_two   = ( high >= 0xc0 ) & ( high < 0xe0 ) & ( low >= 0x80 ) & ( low < 0xc0 );
-		if ( !( ~vec::select( ascii, valid_ascii, valid_two ) ).is_zero() )
+		const auto ascii       = high == uint16_t( 0 );
+		const auto valid_ascii = low <= uint16_t( 0x7f );
+		const auto valid_two   = ( high >= uint16_t( 0xc0 ) ) & ( high < uint16_t( 0xe0 ) ) & ( low >= uint16_t( 0x80 ) ) & ( low < uint16_t( 0xc0 ) );
+		if ( !xstd::simd::all_of( xstd::simd::select( ascii, valid_ascii, valid_two ) ) )
 			return std::nullopt;
-		return ( words & 0x007f ) | ( ( words & 0x1f00 ) >> 2 );
+		return ( words & uint16_t( 0x007f ) ) | ( ( words & uint16_t( 0x1f00 ) ) >> 2 );
 	}
-	FORCE_INLINE inline std::optional<std::pair<xvec<uint16_t, 8>, size_t>> decode_utf8_1_2( xvec<uint8_t, 16> v ) {
+	FORCE_INLINE inline std::optional<std::pair<xstd::simd::vec<uint16_t, 8>, size_t>> decode_utf8_1_2( xstd::simd::vec<uint8_t, 16> v ) {
 		const auto& row = tables::UTF8_ONE_TWO[ utf8_eoc_index( v ) ];
 		if ( row.consumed ) {
 			if ( const auto cp = decode_utf8_1_2_row( v, row ) )
@@ -81,34 +79,35 @@ namespace xstd::impl::utf::native {
 	}
 
 	// Validates four one-to-three-byte sequences in a table-shuffled window.
-	//
 	template<bool Checked>
-	FORCE_INLINE inline std::conditional_t<Checked, std::optional<xvec<uint32_t, 4>>, xvec<uint32_t, 4>> decode_1_2_3_words( xvec<uint32_t, 4> w ) {
+	FORCE_INLINE inline std::conditional_t<Checked, std::optional<xstd::simd::vec<uint32_t, 4>>, xstd::simd::vec<uint32_t, 4>> decode_1_2_3_words( xstd::simd::vec<uint32_t, 4> w ) {
 		// Lanes are [last, mid, lead, 0]; zero-fill marks missing bytes.
-		const auto b0      = w & 0xff;
-		const auto b1      = ( w >> 8 ) & 0xff;
+		const auto b0      = w & uint32_t( 0xff );
+		const auto b1      = ( w >> 8 ) & uint32_t( 0xff );
 		const auto b2      = w >> 16;
-		const auto has_mid = b1 != 0;
-		const auto has_hi  = b2 != 0;
+		const auto has_mid = b1 != uint32_t( 0 );
+		const auto has_hi  = b2 != uint32_t( 0 );
 		if constexpr ( Checked ) {
-			const auto cont0 = ( b0 >= 0x80 ) & ( b0 < 0xc0 );
-			const auto cont1 = ( b1 >= 0x80 ) & ( b1 < 0xc0 );
-			const auto lead2 = ( b1 >= 0xc0 ) & ( b1 < 0xe0 );
-			const auto lead3 = ( b2 >= 0xe0 ) & ( b2 < 0xf0 );
-			const auto valid = ( ~has_hi | lead3 ) & ( ~has_mid | ( has_hi & cont1 ) | ( ~has_hi & lead2 ) ) & ( ( has_mid & cont0 ) | ( ~has_mid & ( b0 <= 0x7f ) ) );
-			if ( !( ~valid ).is_zero() )
+			const auto cont0 = ( b0 >= uint32_t( 0x80 ) ) & ( b0 < uint32_t( 0xc0 ) );
+			const auto cont1 = ( b1 >= uint32_t( 0x80 ) ) & ( b1 < uint32_t( 0xc0 ) );
+			const auto lead2 = ( b1 >= uint32_t( 0xc0 ) ) & ( b1 < uint32_t( 0xe0 ) );
+			const auto lead3 = ( b2 >= uint32_t( 0xe0 ) ) & ( b2 < uint32_t( 0xf0 ) );
+			const auto valid = ( !has_hi | lead3 ) & ( !has_mid | ( has_hi & cont1 ) | ( !has_hi & lead2 ) ) & ( ( has_mid & cont0 ) | ( !has_mid & ( b0 <= uint32_t( 0x7f ) ) ) );
+			if ( !xstd::simd::all_of( valid ) )
 				return std::nullopt;
 		}
-		using v4            = xvec<uint32_t, 4>;
-		const auto low_mask = vec::select( has_mid, v4::broadcast( 0x3f ), v4::broadcast( 0x7f ) );
-		const auto mid_mask = vec::select( has_hi, v4::broadcast( 0x3f ), v4::broadcast( 0x1f ) );
-		return ( b0 & low_mask ) | ( ( b1 & mid_mask ) << 6 ) | ( ( b2 & 0x0f ) << 12 );
+		using v4            = xstd::simd::vec<uint32_t, 4>;
+		const auto low_mask = xstd::simd::select( has_mid, v4{ static_cast<typename v4::value_type>( 0x3f ) }, v4{ static_cast<typename v4::value_type>( 0x7f ) } );
+		const auto mid_mask = xstd::simd::select( has_hi, v4{ static_cast<typename v4::value_type>( 0x3f ) }, v4{ static_cast<typename v4::value_type>( 0x1f ) } );
+		return ( b0 & low_mask ) | ( ( b1 & mid_mask ) << 6 ) | ( ( b2 & uint32_t( 0x0f ) ) << 12 );
 	}
-	FORCE_INLINE inline std::optional<xvec<uint32_t, 4>> decode_utf8_1_2_3_row( xvec<uint8_t, 16> v, const tables::utf8_one_two_three& row ) { return decode_1_2_3_words<true>( shuffle_u8x16( v, row.shuffle ).reinterpret<uint32_t>() ); }
+	FORCE_INLINE inline std::optional<xstd::simd::vec<uint32_t, 4>> decode_utf8_1_2_3_row( xstd::simd::vec<uint8_t, 16> v, const tables::utf8_one_two_three& row ) {
+		return decode_1_2_3_words<true>( xstd::simd_bit_cast<uint32_t>( shuffle_u8x16( v, row.shuffle ) ) );
+	}
 
 	// Decodes four mixed one/two/three-byte sequences from a 16-byte window.
 	//
-	FORCE_INLINE inline std::optional<std::pair<xvec<uint32_t, 4>, size_t>> decode_utf8_1_2_3( xvec<uint8_t, 16> v ) {
+	FORCE_INLINE inline std::optional<std::pair<xstd::simd::vec<uint32_t, 4>, size_t>> decode_utf8_1_2_3( xstd::simd::vec<uint8_t, 16> v ) {
 		const auto& row = tables::UTF8_ONE_TWO_THREE[ utf8_eoc_index( v ) ];
 		if ( row.consumed ) {
 			if ( const auto cp = decode_utf8_1_2_3_row( v, row ) )
@@ -116,28 +115,32 @@ namespace xstd::impl::utf::native {
 		}
 		return std::nullopt;
 	}
-	FORCE_INLINE inline std::optional<xvec<uint32_t, 4>> decode_utf8_4( xvec<uint8_t, 16> v ) {
-		const auto lead = v.shuffle( v, std::integer_sequence<int, 0, 4, 8, 12>{} );
-		if ( !( lead < 0xf0 ).is_zero() )
+	FORCE_INLINE inline std::optional<xstd::simd::vec<uint32_t, 4>> decode_utf8_4( xstd::simd::vec<uint8_t, 16> v ) {
+		const auto lead = xstd::simd_shuffle( v, v, std::integer_sequence<int, 0, 4, 8, 12>{} );
+		if ( !xstd::simd::none_of( ( lead < uint8_t( 0xf0 ) ) ) )
 			return std::nullopt;
-		const auto second = v.shuffle( v, std::integer_sequence<int, 1, 5, 9, 13>{} );
-		const auto third  = v.shuffle( v, std::integer_sequence<int, 2, 6, 10, 14>{} );
-		const auto fourth = v.shuffle( v, std::integer_sequence<int, 3, 7, 11, 15>{} );
-		const auto cp     = ( vec::cast<uint32_t>( lead & 0x07 ) << 18 ) | ( vec::cast<uint32_t>( second & 0x3f ) << 12 ) | ( vec::cast<uint32_t>( third & 0x3f ) << 6 ) | vec::cast<uint32_t>( fourth & 0x3f );
-		if ( ( cp <= 0xffff ).is_zero() )
+		const auto second = xstd::simd_shuffle( v, v, std::integer_sequence<int, 1, 5, 9, 13>{} );
+		const auto third  = xstd::simd_shuffle( v, v, std::integer_sequence<int, 2, 6, 10, 14>{} );
+		const auto fourth = xstd::simd_shuffle( v, v, std::integer_sequence<int, 3, 7, 11, 15>{} );
+		const auto cp     = ( xstd::simd_cast<uint32_t>( lead & uint8_t( 0x07 ) ) << 18 ) | ( xstd::simd_cast<uint32_t>( second & uint8_t( 0x3f ) ) << 12 ) | ( xstd::simd_cast<uint32_t>( third & uint8_t( 0x3f ) ) << 6 ) |
+							xstd::simd_cast<uint32_t>( fourth & uint8_t( 0x3f ) );
+		if ( xstd::simd::none_of( ( cp <= uint32_t( 0xffff ) ) ) )
 			return cp;
 		return std::nullopt;
 	}
 
-	FORCE_INLINE inline xvec<uint8_t, 16> pack_2( xvec<uint16_t, 8> cp ) { return ( ( ( cp >> 6 ) | 0x00c0 ) | ( ( ( cp & 0x003f ) | 0x0080 ) << 8 ) ).reinterpret<uint8_t>(); }
-	FORCE_INLINE inline std::pair<xvec<uint8_t, 16>, size_t> pack_utf16_1_2( xvec<uint16_t, 8> v, size_t ascii_mask ) {
-		const auto& row  = tables::UTF16_ONE_TWO[ ascii_mask ];
-		const auto pairs = vec::select( v <= 0x7f, v, pack_2( v ).reinterpret<uint16_t>() );
-		return { shuffle_u8x16( pairs.reinterpret<uint8_t>(), row.shuffle ), row.written };
+	FORCE_INLINE inline xstd::simd::vec<uint8_t, 16> pack_2( xstd::simd::vec<uint16_t, 8> cp ) {
+		return xstd::simd_bit_cast<uint8_t>( ( ( ( cp >> 6 ) | uint16_t( 0x00c0 ) ) | ( ( ( cp & uint16_t( 0x003f ) ) | uint16_t( 0x0080 ) ) << 8 ) ) );
 	}
-	FORCE_INLINE inline xvec<uint8_t, 16> pack_4( xvec<uint32_t, 4> cp ) {
-		const auto packed = ( ( cp >> 18 ) | 0xf0 ) | ( ( ( ( cp >> 12 ) & 0x3f ) | 0x80 ) << 8 ) | ( ( ( ( cp >> 6 ) & 0x3f ) | 0x80 ) << 16 ) | ( ( ( cp & 0x3f ) | 0x80 ) << 24 );
-		return packed.reinterpret<uint8_t>();
+	FORCE_INLINE inline std::pair<xstd::simd::vec<uint8_t, 16>, size_t> pack_utf16_1_2( xstd::simd::vec<uint16_t, 8> v, size_t ascii_mask ) {
+		const auto& row  = tables::UTF16_ONE_TWO[ ascii_mask ];
+		const auto pairs = xstd::simd::select( v <= uint16_t( 0x7f ), v, xstd::simd_bit_cast<uint16_t>( pack_2( v ) ) );
+		return { shuffle_u8x16( xstd::simd_bit_cast<uint8_t>( pairs ), row.shuffle ), row.written };
+	}
+	FORCE_INLINE inline xstd::simd::vec<uint8_t, 16> pack_4( xstd::simd::vec<uint32_t, 4> cp ) {
+		const auto packed = ( ( cp >> 18 ) | uint32_t( 0xf0 ) ) | ( ( ( ( cp >> 12 ) & uint32_t( 0x3f ) ) | uint32_t( 0x80 ) ) << 8 ) | ( ( ( ( cp >> 6 ) & uint32_t( 0x3f ) ) | uint32_t( 0x80 ) ) << 16 ) |
+							( ( ( cp & uint32_t( 0x3f ) ) | uint32_t( 0x80 ) ) << 24 );
+		return xstd::simd_bit_cast<uint8_t>( packed );
 	}
 
 	// Interleaves four lane bits into the even positions of an 8-bit index.
@@ -149,26 +152,25 @@ namespace xstd::impl::utf::native {
 
 	// Encodes four codepoints into compacted UTF-8 bytes. Callers exclude values
 	// whose scalar encoding differs; surrogate halves encode as three bytes.
-	//
-	FORCE_INLINE inline std::pair<xvec<uint8_t, 16>, size_t> pack_utf8_1_2_3_4( xvec<uint32_t, 4> cp ) {
-		const auto above_ascii = cp > 0x7f;
-		const auto above_two   = cp > 0x07ff;
-		const auto above_three = cp > 0xffff;
-		const auto ascii_bits  = above_ascii.mask();
-		const auto two_bits    = above_two.mask();
-		const auto three_bits  = above_three.mask();
+	FORCE_INLINE inline std::pair<xstd::simd::vec<uint8_t, 16>, size_t> pack_utf8_1_2_3_4( xstd::simd::vec<uint32_t, 4> cp ) {
+		const auto above_ascii = cp > uint32_t( 0x7f );
+		const auto above_two   = cp > uint32_t( 0x07ff );
+		const auto above_three = cp > uint32_t( 0xffff );
+		const auto ascii_bits  = above_ascii.to_ullong();
+		const auto two_bits    = above_two.to_ullong();
+		const auto three_bits  = above_three.to_ullong();
 		// Per-lane width minus one in binary: bit 0 = a ^ b ^ c, bit 1 = b.
 		const auto widths = spread_width_bits( ascii_bits ^ two_bits ^ three_bits ) | ( spread_width_bits( two_bits ) << 1 );
 		const auto& row   = tables::UTF8_FOUR[ widths ];
-		const auto two    = ( ( cp >> 6 ) | 0xc0 ) | ( ( ( cp & 0x3f ) | 0x80 ) << 8 );
-		const auto three  = ( ( cp >> 12 ) | 0xe0 ) | ( ( ( ( cp >> 6 ) & 0x3f ) | 0x80 ) << 8 ) | ( ( ( cp & 0x3f ) | 0x80 ) << 16 );
-		const auto words  = vec::select( above_two, vec::select( above_three, pack_4( cp ).reinterpret<uint32_t>(), three ), two );
-		return { shuffle_u8x16( vec::select( above_ascii, words, cp ).reinterpret<uint8_t>(), row.shuffle ), row.written };
+		const auto two    = ( ( cp >> 6 ) | uint32_t( 0xc0 ) ) | ( ( ( cp & uint32_t( 0x3f ) ) | uint32_t( 0x80 ) ) << 8 );
+		const auto three  = ( ( cp >> 12 ) | uint32_t( 0xe0 ) ) | ( ( ( ( cp >> 6 ) & uint32_t( 0x3f ) ) | uint32_t( 0x80 ) ) << 8 ) | ( ( ( cp & uint32_t( 0x3f ) ) | uint32_t( 0x80 ) ) << 16 );
+		const auto words  = xstd::simd::select( above_two, xstd::simd::select( above_three, xstd::simd_bit_cast<uint32_t>( pack_4( cp ) ), three ), two );
+		return { shuffle_u8x16( xstd::simd_bit_cast<uint8_t>( xstd::simd::select( above_ascii, words, cp ) ), row.shuffle ), row.written };
 	}
 
 	// Packs eight non-surrogate BMP units into two compacted UTF-8 halves.
 	//
-	FORCE_INLINE inline std::tuple<xvec<uint8_t, 16>, size_t, xvec<uint8_t, 16>, size_t> pack_utf16_1_2_3( xvec<uint16_t, 8> v ) { return kernel::pack_utf16_1_2_3( v ); }
+	FORCE_INLINE inline std::tuple<xstd::simd::vec<uint8_t, 16>, size_t, xstd::simd::vec<uint8_t, 16>, size_t> pack_utf16_1_2_3( xstd::simd::vec<uint16_t, 8> v ) { return kernel::pack_utf16_1_2_3( v ); }
 
 	// Converts a 64-byte block with only the block-level structure check.
 	// Continuations must exactly match the demands made by lead bytes. Every
@@ -188,20 +190,20 @@ namespace xstd::impl::utf::native {
 			const auto slice = eoc >> pos;
 			const auto w     = ld<uint8_t, 16>( src, at + pos );
 			if ( ( slice & 0xffff ) == 0xffff ) {
-				st( dst, out + o, vec::cast<U>( w ) );
+				st( dst, out + o, xstd::simd_cast<U>( w ) );
 				o += 16;
 				pos += 16;
 				continue;
 			}
 			if ( ( slice & 0x0fff ) == 0x0fff ) {
 				// The trailing four lanes are scratch.
-				st( dst, out + o, vec::cast<U>( w ) );
+				st( dst, out + o, xstd::simd_cast<U>( w ) );
 				o += 12;
 				pos += 12;
 				continue;
 			}
 			if ( ( slice & 0x0fff ) == 0x924 ) {
-				st( dst, out + o, vec::cast<U>( kernel::decode_utf8_3x4( w ) ) );
+				st( dst, out + o, xstd::simd_cast<U>( kernel::decode_utf8_3x4( w ) ) );
 				o += 4;
 				pos += 12;
 				continue;
@@ -209,9 +211,9 @@ namespace xstd::impl::utf::native {
 			const auto m     = slice & 0x0fff;
 			const auto& wide = tables::UTF8_ONE_TWO_WIDE[ m ];
 			if ( wide.written ) {
-				st( dst, out + o, vec::cast<U>( kernel::decode_utf8_1_2( w, wide.lo ) ) );
+				st( dst, out + o, xstd::simd_cast<U>( kernel::decode_utf8_1_2( w, wide.lo ) ) );
 				if ( wide.written > 8 )
-					st( dst, out + o + 8, vec::cast<U>( kernel::decode_utf8_1_2( w, wide.hi ) ) );
+					st( dst, out + o + 8, xstd::simd_cast<U>( kernel::decode_utf8_1_2( w, wide.hi ) ) );
 				o += wide.written;
 				pos += 64 - std::countl_zero( m );
 				continue;
@@ -219,8 +221,8 @@ namespace xstd::impl::utf::native {
 			const auto& row = tables::UTF8_ONE_TWO_THREE[ m ];
 			if ( !row.consumed )
 				break;
-			const auto cp = decode_1_2_3_words<false>( shuffle_u8x16( w, row.shuffle ).reinterpret<uint32_t>() );
-			st( dst, out + o, vec::cast<U>( cp ) );
+			const auto cp = decode_1_2_3_words<false>( xstd::simd_bit_cast<uint32_t>( shuffle_u8x16( w, row.shuffle ) ) );
+			st( dst, out + o, xstd::simd_cast<U>( cp ) );
 			o += 4;
 			pos += row.consumed;
 		}
@@ -250,9 +252,9 @@ namespace xstd::impl::utf::native {
 			if ( !cont ) {
 				// No continuations: ASCII copies wide; lead-only garbage falls back.
 				const auto v = ld<uint8_t, 64>( src, i );
-				if ( !( v >= 0x80 ).is_zero() )
+				if ( !xstd::simd::none_of( ( v >= uint8_t( 0x80 ) ) ) )
 					break;
-				st( dst, o, vec::cast<U>( v ) );
+				st( dst, o, xstd::simd_cast<U>( v ) );
 				i += 64;
 				o += 64;
 				advanced = true;
@@ -313,37 +315,37 @@ namespace xstd::impl::utf::native {
 				const auto slice = eoc >> pos;
 				const auto w     = ld<uint8_t, 16>( src, i + pos );
 				if ( ( slice & 0xffff ) == 0xffff ) {
-					if ( !( w >= 0x80 ).is_zero() )
+					if ( !xstd::simd::none_of( ( w >= uint8_t( 0x80 ) ) ) )
 						break;
-					st( dst, o, vec::cast<U>( w ) );
+					st( dst, o, xstd::simd_cast<U>( w ) );
 					o += 16;
 					pos += 16;
 					continue;
 				}
 				if ( ( slice & 0x0fff ) == 0x0fff ) {
 					// Without the block identity, endpoints alone do not prove ASCII.
-					if ( ( w >= 0x80 ).mask() & 0x0fff )
+					if ( ( w >= uint8_t( 0x80 ) ).to_ullong() & 0x0fff )
 						break;
-					st( dst, o, vec::cast<U>( w ) );
+					st( dst, o, xstd::simd_cast<U>( w ) );
 					o += 12;
 					pos += 12;
 					continue;
 				}
 				if ( ( slice & 0x0fff ) == 0x924 ) {
-					const auto a = w.shuffle( w, std::integer_sequence<int, 0, 3, 6, 9>{} );
-					if ( !( ( a < 0xe0 ) | ( a >= 0xf0 ) ).is_zero() )
+					const auto a = xstd::simd_shuffle( w, w, std::integer_sequence<int, 0, 3, 6, 9>{} );
+					if ( !xstd::simd::none_of( ( ( a < uint8_t( 0xe0 ) ) | ( a >= uint8_t( 0xf0 ) ) ) ) )
 						break;
-					st( dst, o, vec::cast<U>( kernel::decode_utf8_3x4( w ) ) );
+					st( dst, o, xstd::simd_cast<U>( kernel::decode_utf8_3x4( w ) ) );
 					o += 4;
 					pos += 12;
 					continue;
 				}
 				if ( ( slice & 0xffff ) == 0xaaaa ) {
-					const auto lead = w.shuffle( w, std::integer_sequence<int, 0, 2, 4, 6, 8, 10, 12, 14>{} );
-					if ( !( ( lead < 0xc0 ) | ( lead >= 0xe0 ) ).is_zero() )
+					const auto lead = xstd::simd_shuffle( w, w, std::integer_sequence<int, 0, 2, 4, 6, 8, 10, 12, 14>{} );
+					if ( !xstd::simd::none_of( ( ( lead < uint8_t( 0xc0 ) ) | ( lead >= uint8_t( 0xe0 ) ) ) ) )
 						break;
-					const auto tail = w.shuffle( w, std::integer_sequence<int, 1, 3, 5, 7, 9, 11, 13, 15>{} );
-					const auto cp   = ( vec::cast<U>( lead & 0x1f ) << 6 ) | vec::cast<U>( tail & 0x3f );
+					const auto tail = xstd::simd_shuffle( w, w, std::integer_sequence<int, 1, 3, 5, 7, 9, 11, 13, 15>{} );
+					const auto cp   = ( xstd::simd_cast<U>( lead & uint8_t( 0x1f ) ) << 6 ) | xstd::simd_cast<U>( tail & uint8_t( 0x3f ) );
 					st( dst, o, cp );
 					o += 8;
 					pos += 16;
@@ -355,7 +357,7 @@ namespace xstd::impl::utf::native {
 					const auto cp = decode_utf8_1_2_row( w, two );
 					if ( !cp )
 						break;
-					st( dst, o, vec::cast<U>( *cp ) );
+					st( dst, o, xstd::simd_cast<U>( *cp ) );
 					o += 6;
 					pos += two.consumed;
 					continue;
@@ -366,7 +368,7 @@ namespace xstd::impl::utf::native {
 				const auto cp = decode_utf8_1_2_3_row( w, row );
 				if ( !cp )
 					break;
-				st( dst, o, vec::cast<U>( *cp ) );
+				st( dst, o, xstd::simd_cast<U>( *cp ) );
 				o += 4;
 				pos += row.consumed;
 			}
@@ -386,20 +388,20 @@ namespace xstd::impl::utf::native {
 		unsigned ascii_windows = 0;
 		while ( src.size() - i >= 16 && dst.size() - o >= 16 ) {
 			const auto v = ld<uint8_t, 16>( src, i );
-			if ( ( v > 0x7f ).is_zero() ) {
+			if ( xstd::simd::none_of( ( v > uint8_t( 0x7f ) ) ) ) {
 				if ( ++ascii_windows >= 3 )
 					break;
-				st( dst, o, vec::cast<U>( v ) );
+				st( dst, o, xstd::simd_cast<U>( v ) );
 				i += 16;
 				o += 16;
 			} else if ( const auto two = decode_utf8_1_2( v ) ) {
 				ascii_windows = 0;
-				st( dst, o, vec::cast<U>( two->first ) );
+				st( dst, o, xstd::simd_cast<U>( two->first ) );
 				i += two->second;
 				o += 6;
 			} else if ( const auto three = decode_utf8_1_2_3( v ) ) {
 				ascii_windows = 0;
-				st( dst, o, vec::cast<U>( three->first ) );
+				st( dst, o, xstd::simd_cast<U>( three->first ) );
 				i += three->second;
 				o += 4;
 			} else {
@@ -418,11 +420,11 @@ namespace xstd::impl::utf::native {
 			const auto lead = src[ i ];
 			if ( lead <= 0x7f ) {
 				if ( src.size() - i >= 64 && dst.size() - o >= 64 && kernel::ascii_u8_to_units( src.data() + i, dst.data() + o ) ) {
-					// Stay in the block kernel throughout the ASCII streak.
-					do {
-						i += 64;
-						o += 64;
-					} while ( src.size() - i >= 64 && dst.size() - o >= 64 && kernel::ascii_u8_to_units( src.data() + i, dst.data() + o ) );
+					i += 64;
+					o += 64;
+					const auto widened = kernel::ascii_u8_to_units_prefix( src.data() + i, dst.data() + o, std::min( src.size() - i, dst.size() - o ) );
+					i += widened;
+					o += widened;
 					continue;
 				}
 				const auto n = ascii_expand<to16 ? ASCII_EXPAND_16 : ASCII_EXPAND_32>( src, dst, i, o );
@@ -434,8 +436,8 @@ namespace xstd::impl::utf::native {
 				if constexpr ( to16 ) {
 					if ( src.size() - i >= 16 && dst.size() - o >= 16 ) {
 						const auto v = ld<uint8_t, 16>( src, i );
-						if ( ( v > 0x7f ).is_zero() ) {
-							st( dst, o, vec::cast<U>( v ) );
+						if ( xstd::simd::none_of( ( v > uint8_t( 0x7f ) ) ) ) {
+							st( dst, o, xstd::simd_cast<U>( v ) );
 							i += 16;
 							o += 16;
 							continue;
@@ -445,8 +447,8 @@ namespace xstd::impl::utf::native {
 				// Flush an ASCII tail and fall directly into the mixed streamer.
 				if ( src.size() - i >= 8 && dst.size() - o >= 8 ) {
 					const auto v = ld<uint8_t, 8>( src, i );
-					if ( ( v > 0x7f ).is_zero() ) {
-						st( dst, o, vec::cast<U>( v ) );
+					if ( xstd::simd::none_of( ( v > uint8_t( 0x7f ) ) ) ) {
+						st( dst, o, xstd::simd_cast<U>( v ) );
 						i += 8;
 						o += 8;
 					}
@@ -473,10 +475,10 @@ namespace xstd::impl::utf::native {
 				if ( src.size() - i >= 16 && dst.size() - o >= four_units ) {
 					if ( const auto cp = decode_utf8_4( ld<uint8_t, 16>( src, i ) ) ) {
 						if constexpr ( to16 ) {
-							const auto adjusted = *cp - 0x10000;
-							const auto hi       = vec::cast<uint16_t>( adjusted >> 10 ) | 0xd800;
-							const auto lo       = ( vec::cast<uint16_t>( adjusted ) & 0x03ff ) | 0xdc00;
-							st( dst, o, hi.shuffle( lo, std::integer_sequence<int, 0, 4, 1, 5, 2, 6, 3, 7>{} ) );
+							const auto adjusted = *cp - uint32_t( 0x10000 );
+							const auto hi       = xstd::simd_cast<uint16_t>( adjusted >> 10 ) | uint16_t( 0xd800 );
+							const auto lo       = ( xstd::simd_cast<uint16_t>( adjusted ) & uint16_t( 0x03ff ) ) | uint16_t( 0xdc00 );
+							st( dst, o, xstd::simd_shuffle( hi, lo, std::integer_sequence<int, 0, 4, 1, 5, 2, 6, 3, 7>{} ) );
 						} else {
 							st( dst, o, *cp );
 						}
@@ -497,9 +499,9 @@ namespace xstd::impl::utf::native {
 		size_t i = 0, o = 0;
 		while ( src.size() - i >= 16 && dst.size() - o >= 16 ) {
 			const auto v = ld<uint16_t, 16>( src, i );
-			if ( !( ( v & 0xfc00 ) == 0xd800 ).is_zero() )
+			if ( !xstd::simd::none_of( ( ( v & uint16_t( 0xfc00 ) ) == uint16_t( 0xd800 ) ) ) )
 				break;
-			st( dst, o, vec::cast<uint32_t>( v ) );
+			st( dst, o, xstd::simd_cast<uint32_t>( v ) );
 			i += 16;
 			o += 16;
 		}
@@ -509,9 +511,9 @@ namespace xstd::impl::utf::native {
 		size_t i = 0, o = 0;
 		while ( src.size() - i >= 16 && dst.size() - o >= 16 ) {
 			const auto v = ld<uint32_t, 16>( src, i );
-			if ( !( v > 0xffff ).is_zero() )
+			if ( !xstd::simd::none_of( ( v > uint32_t( 0xffff ) ) ) )
 				break;
-			st( dst, o, vec::cast<uint16_t>( v ) );
+			st( dst, o, xstd::simd_cast<uint16_t>( v ) );
 			i += 16;
 			o += 16;
 		}

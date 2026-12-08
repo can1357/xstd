@@ -275,9 +275,13 @@ namespace xstd::fmt {
 	struct string_formatter<T> {
 		FORCE_INLINE inline std::string operator()( const T& value ) const { return value.what(); }
 	};
-	template<typename T, size_t N>
-	struct string_formatter<xvec<T, N>> {
-		FORCE_INLINE inline std::string operator()( xvec<T, N> value ) const { return as_string( value.to_array() ); }
+	template<typename T, typename Abi>
+	struct string_formatter<xstd::simd::basic_vec<T, Abi>> {
+		FORCE_INLINE inline std::string operator()( const xstd::simd::basic_vec<T, Abi>& value ) const {
+			std::array<T, value.size()> lanes;
+			xstd::simd::unchecked_store( value, lanes );
+			return as_string( lanes );
+		}
 	};
 
 	// Converts any given object to a string.

@@ -18,9 +18,8 @@ namespace xstd::impl::utf::valid {
 	// Sixteen bytes at a time are checked with the lookup algorithm of Keiser
 	// and Lemire. All-ASCII blocks skip the tables; the DFA finishes the tail
 	// and locates the exact error in a failed block.
-	//
 	inline constexpr size_t BLOCK = 16;
-	using block                   = xvec<uint8_t, BLOCK>;
+	using block                   = xstd::simd::vec<uint8_t, BLOCK>;
 
 	inline constexpr uint64_t HIGH_BITS     = 0x8080808080808080ull;
 	inline constexpr uint8_t TOO_SHORT      = 1 << 0;
@@ -36,7 +35,7 @@ namespace xstd::impl::utf::valid {
 
 	// Flags by the high nibble of the preceding byte.
 	//
-	inline constexpr block BYTE_1_HIGH = vec::from( std::array<uint8_t, BLOCK>{
+	inline constexpr block BYTE_1_HIGH = xstd::simd::unchecked_load<block>( std::array<uint8_t, BLOCK>{
 		TOO_LONG,
 		TOO_LONG,
 		TOO_LONG,
@@ -57,7 +56,7 @@ namespace xstd::impl::utf::valid {
 
 	// Flags by the low nibble of the preceding byte.
 	//
-	inline constexpr block BYTE_1_LOW = vec::from( std::array<uint8_t, BLOCK>{
+	inline constexpr block BYTE_1_LOW = xstd::simd::unchecked_load<block>( std::array<uint8_t, BLOCK>{
 		CARRY | OVERLONG_3 | OVERLONG_2 | OVERLONG_4,
 		CARRY | OVERLONG_2,
 		CARRY,
@@ -78,7 +77,7 @@ namespace xstd::impl::utf::valid {
 
 	// Flags by the high nibble of the current byte.
 	//
-	inline constexpr block BYTE_2_HIGH = vec::from( std::array<uint8_t, BLOCK>{
+	inline constexpr block BYTE_2_HIGH = xstd::simd::unchecked_load<block>( std::array<uint8_t, BLOCK>{
 		TOO_SHORT,
 		TOO_SHORT,
 		TOO_SHORT,
@@ -100,7 +99,7 @@ namespace xstd::impl::utf::valid {
 	// Saturating subtraction flags leads in the last three lanes whose
 	// characters cannot fit in the block.
 	//
-	inline constexpr block CUT = vec::from( std::array<uint8_t, BLOCK>{
+	inline constexpr block CUT = xstd::simd::unchecked_load<block>( std::array<uint8_t, BLOCK>{
 		0xff,
 		0xff,
 		0xff,
@@ -214,41 +213,40 @@ namespace xstd::impl::utf::valid {
 	// and its predecessor. The preceding block supplies lanes across the
 	// boundary.
 	//
-	FORCE_INLINE inline block controls( block input ) { return ( ( input < uint8_t( 0x20 ) ) | ( input == uint8_t( 0x7f ) ) ).template reinterpret<uint8_t>(); }
+	FORCE_INLINE inline block controls( block input ) { return xstd::simd_bit_cast<uint8_t>( ( ( input < uint8_t( 0x20 ) ) | ( input == uint8_t( 0x7f ) ) ) ); }
 	FORCE_INLINE inline block special_cases( block input, block prev ) {
-		auto prev1 = prev.shuffle( input, std::integer_sequence<int, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30>{} );
-		return kernel::lookup_u8x16( BYTE_1_HIGH, prev1 >> uint8_t( 4 ) ) & kernel::lookup_u8x16( BYTE_1_LOW, prev1 & uint8_t( 0x0f ) ) & kernel::lookup_u8x16( BYTE_2_HIGH, input >> uint8_t( 4 ) );
+		auto prev1 = xstd::simd_shuffle( prev, input, std::integer_sequence<int, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30>{} );
+		return xstd::simd_lookup_bytes( BYTE_1_HIGH, prev1 >> 4 ) & xstd::simd_lookup_bytes( BYTE_1_LOW, prev1 & uint8_t( 0x0f ) ) & xstd::simd_lookup_bytes( BYTE_2_HIGH, input >> 4 );
 	}
 	FORCE_INLINE inline block saturating_sub( block a, block b ) {
 #if ARM64_TARGET
-		return block( std::in_place, bit_cast<block::native_type>( vqsubq_u8( bit_cast<uint8x16_t>( a._nat ), bit_cast<uint8x16_t>( b._nat ) ) ) );
+		return xstd::simd_from_native<block>( vqsubq_u8( xstd::simd_to_native<uint8x16_t>( a ), xstd::simd_to_native<uint8x16_t>( b ) ) );
 #elif AMD64_TARGET
-		return block( std::in_place, bit_cast<block::native_type>( _mm_subs_epu8( bit_cast<__m128i>( a._nat ), bit_cast<__m128i>( b._nat ) ) ) );
+		return xstd::simd_from_native<block>( _mm_subs_epu8( xstd::simd_to_native<__m128i>( a ), xstd::simd_to_native<__m128i>( b ) ) );
 #else
-		return vec::select( a > b, a - b, block{} );
+		return xstd::simd::select( a > b, a - b, block{} );
 #endif
 	}
 
 	// TWO_CONTS where the current byte must be the third or fourth byte of
 	// a three- or four-byte character.
-	//
 	FORCE_INLINE inline block continuations( block input, block prev ) {
-		auto prev2  = prev.shuffle( input, std::integer_sequence<int, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29>{} );
-		auto prev3  = prev.shuffle( input, std::integer_sequence<int, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28>{} );
-		auto third  = saturating_sub( prev2, block::broadcast( 0xe0 - 0x80 ) );
-		auto fourth = saturating_sub( prev3, block::broadcast( 0xf0 - 0x80 ) );
+		auto prev2  = xstd::simd_shuffle( prev, input, std::integer_sequence<int, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29>{} );
+		auto prev3  = xstd::simd_shuffle( prev, input, std::integer_sequence<int, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28>{} );
+		auto third  = saturating_sub( prev2, block{ static_cast<typename block::value_type>( 0xe0 - 0x80 ) } );
+		auto fourth = saturating_sub( prev3, block{ static_cast<typename block::value_type>( 0xf0 - 0x80 ) } );
 		return ( third | fourth ) & TWO_CONTS;
 	}
 
 #if ARM64_TARGET
-	FORCE_INLINE inline uint8_t max_byte( block input ) { return vmaxvq_u8( bit_cast<uint8x16_t>( input._nat ) ); }
+	FORCE_INLINE inline uint8_t max_byte( block input ) { return vmaxvq_u8( xstd::simd_to_native<uint8x16_t>( input ) ); }
 #endif
 
 	FORCE_INLINE inline bool is_zero( block input ) {
 #if ARM64_TARGET
 		return max_byte( input ) == 0;
 #else
-		return input.is_zero();
+		return xstd::simd_zero_bits( input );
 #endif
 	}
 
@@ -257,13 +255,11 @@ namespace xstd::impl::utf::valid {
 	//
 	template<size_t N>
 	FORCE_INLINE inline bool check( const std::array<block, N>& input, block prev, block& cut ) {
-		block any{};
-		for ( block b : input )
-			any |= b;
+		const auto any = [ & ]<size_t... I>( std::index_sequence<I...> ) { return ( input[ I ] | ... ); }( std::make_index_sequence<N>{} );
 #if ARM64_TARGET
 		const bool ascii = max_byte( any ) < 0x80;
 #else
-		const bool ascii = vec::reduce_max( any ) < 0x80;
+		const bool ascii = xstd::simd::reduce_max( any ) < 0x80;
 #endif
 		if ( ascii )
 			return is_zero( cut );
@@ -315,9 +311,24 @@ namespace xstd::impl::utf::valid {
 	template<bool Text>
 	NO_INLINE inline run blocks( std::span<const uint8_t> bytes, size_t at ) {
 		block prev{}, cut{};
+		if constexpr ( !Text ) {
+			// While the input is entirely ASCII, no previous lead or pending continuation can affect the next block.
+			while ( bytes.size() - at >= 4 * BLOCK ) {
+				const auto* p = bytes.data() + at;
+				const auto a  = xstd::simd::unchecked_load<block>( p, BLOCK );
+				const auto b  = xstd::simd::unchecked_load<block>( p + BLOCK, BLOCK );
+				const auto c  = xstd::simd::unchecked_load<block>( p + 2 * BLOCK, BLOCK );
+				const auto d  = xstd::simd::unchecked_load<block>( p + 3 * BLOCK, BLOCK );
+				if ( xstd::simd::reduce_max( ( a | b ) | ( c | d ) ) >= 0x80 )
+					break;
+				prev = d;
+				at += 4 * BLOCK;
+			}
+		}
 		while ( bytes.size() - at >= 4 * BLOCK ) {
 			const uint8_t* p = bytes.data() + at;
-			const std::array input{ block::load( p ), block::load( p + BLOCK ), block::load( p + 2 * BLOCK ), block::load( p + 3 * BLOCK ) };
+			const std::array input{ xstd::simd::unchecked_load<block>( p, block::size() ), xstd::simd::unchecked_load<block>( p + BLOCK, block::size() ), xstd::simd::unchecked_load<block>( p + 2 * BLOCK, block::size() ),
+									xstd::simd::unchecked_load<block>( p + 3 * BLOCK, block::size() ) };
 			if constexpr ( Text ) {
 				if ( !is_zero( controls( input[ 0 ] ) | controls( input[ 1 ] ) | controls( input[ 2 ] ) | controls( input[ 3 ] ) ) )
 					break;
@@ -329,9 +340,9 @@ namespace xstd::impl::utf::valid {
 		}
 		size_t end = bytes.size();
 		while ( bytes.size() - at >= BLOCK ) {
-			block input = block::load( bytes.data() + at );
+			block input = xstd::simd::unchecked_load<block>( bytes.data() + at, block::size() );
 			if constexpr ( Text ) {
-				if ( auto mask = controls( input ).mask() ) {
+				if ( auto mask = xstd::simd_sign_bits( controls( input ) ) ) {
 					end = at + lsb( mask );
 					break;
 				}

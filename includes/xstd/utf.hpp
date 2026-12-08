@@ -47,10 +47,10 @@ namespace xstd::impl::utf {
 	template<typename U>
 	FORCE_INLINE inline size_t ascii_len( std::span<const U> src, size_t limit ) {
 		auto ignore = []( auto, size_t ) {};
-		if ( limit >= simd::TRANS_WIDE )
-			return simd::ascii_run<U, simd::TRANS_WIDE>( src, limit, ignore );
-		if ( limit >= simd::NARROW )
-			return simd::ascii_run<U, simd::NARROW>( src, limit, ignore );
+		if ( limit >= lane_ops::TRANS_WIDE )
+			return lane_ops::ascii_run<U, lane_ops::TRANS_WIDE>( src, limit, ignore );
+		if ( limit >= lane_ops::NARROW )
+			return lane_ops::ascii_run<U, lane_ops::NARROW>( src, limit, ignore );
 		return 0;
 	}
 }
@@ -114,14 +114,14 @@ namespace xstd::impl::utf::convert {
 						auto out = unit::cast<V>( vector );
 						if ( fold )
 							out = unit::fold_case( out, fold_base );
-						store_misaligned( dst.data() + o + at, out );
+						xstd::simd::unchecked_store( out, dst.data() + o + at, out.size() );
 					};
 					size_t limit = std::min( src.size() - i, dst.size() - o );
 					size_t n     = 0;
-					if ( limit >= simd::TRANS_WIDE )
-						n = simd::ascii_run<U, simd::TRANS_WIDE>( src.subspan( i ), limit, store );
-					else if ( limit >= simd::NARROW )
-						n = simd::ascii_run<U, simd::NARROW>( src.subspan( i ), limit, store );
+					if ( limit >= lane_ops::TRANS_WIDE )
+						n = lane_ops::ascii_run<U, lane_ops::TRANS_WIDE>( src.subspan( i ), limit, store );
+					else if ( limit >= lane_ops::NARROW )
+						n = lane_ops::ascii_run<U, lane_ops::NARROW>( src.subspan( i ), limit, store );
 					i += n;
 					o += n;
 					if ( i == src.size() )
@@ -277,7 +277,7 @@ namespace xstd::impl::utf::compare {
 				auto target_chunk = target.first( written );
 				if ( std::any_of( chunk.begin(), chunk.end(), []( U u ) { return ( u & 0xf800 ) == 0xd800; } ) && !preserves_surrogate_pairs( src.first( read ), chunk ) )
 					return std::nullopt;
-				if ( !( caseless ? simd::raw_eq_ignore_ascii_case<U, simd::CMP_WIDE>( chunk, target_chunk ) : raw_equal( chunk, target_chunk ) ) )
+				if ( !( caseless ? lane_ops::raw_eq_ignore_ascii_case<U, lane_ops::CMP_WIDE>( chunk, target_chunk ) : raw_equal( chunk, target_chunk ) ) )
 					return std::nullopt;
 				total_read += read;
 				total_written += written;
@@ -291,14 +291,14 @@ namespace xstd::impl::utf::compare {
 	}
 
 	template<size_t N, codec::encoding A, codec::encoding B>
-	FORCE_INLINE inline simd::cmp_step ascii_step( std::span<const typename A::unit> a, std::span<const typename B::unit> b, size_t limit, bool caseless, bool for_eq, size_t& advanced ) {
+	FORCE_INLINE inline lane_ops::cmp_step ascii_step( std::span<const typename A::unit> a, std::span<const typename B::unit> b, size_t limit, bool caseless, bool for_eq, size_t& advanced ) {
 		if ( for_eq ) {
 			if constexpr ( A::KIND == codec::kind::utf8 && B::KIND == codec::kind::utf16 )
-				return simd::ascii_eq_u8_u16<N>( a, b, limit, caseless, advanced );
+				return lane_ops::ascii_eq_u8_u16<N>( a, b, limit, caseless, advanced );
 			if constexpr ( A::KIND == codec::kind::utf16 && B::KIND == codec::kind::utf8 )
-				return simd::ascii_eq_u8_u16<N>( b, a, limit, caseless, advanced );
+				return lane_ops::ascii_eq_u8_u16<N>( b, a, limit, caseless, advanced );
 		}
-		return simd::ascii_cmp<typename A::unit, typename B::unit, N>( a, b, limit, caseless, for_eq, advanced );
+		return lane_ops::ascii_cmp<typename A::unit, typename B::unit, N>( a, b, limit, caseless, for_eq, advanced );
 	}
 
 	// Compare by codepoint order. Equality callers only need any nonzero value on a miss.
@@ -314,7 +314,7 @@ namespace xstd::impl::utf::compare {
 			// Equal raw units imply equal codepoints; a raw miss still has to decode.
 			//
 			if ( !std::is_constant_evaluated() && for_eq ) {
-				bool equal = caseless && native_order ? simd::raw_eq_ignore_ascii_case<U, simd::CMP_WIDE>( a, b ) : raw_equal( a, b );
+				bool equal = caseless && native_order ? lane_ops::raw_eq_ignore_ascii_case<U, lane_ops::CMP_WIDE>( a, b ) : raw_equal( a, b );
 				if ( equal )
 					return 0;
 			}
@@ -327,14 +327,14 @@ namespace xstd::impl::utf::compare {
 
 			if constexpr ( native_order && unit_spans ) {
 				if ( !std::is_constant_evaluated() ) {
-					if ( limit >= simd::NARROW ) {
+					if ( limit >= lane_ops::NARROW ) {
 						size_t adv = 0;
-						auto step  = limit >= simd::CMP_WIDE ? ascii_step<simd::CMP_WIDE, A, B>( a, b, limit, caseless, for_eq, adv ) : ascii_step<simd::NARROW, A, B>( a, b, limit, caseless, for_eq, adv );
+						auto step  = limit >= lane_ops::CMP_WIDE ? ascii_step<lane_ops::CMP_WIDE, A, B>( a, b, limit, caseless, for_eq, adv ) : ascii_step<lane_ops::NARROW, A, B>( a, b, limit, caseless, for_eq, adv );
 						a          = a.subspan( adv );
 						b          = b.subspan( adv );
-						if ( step.kind == simd::cmp_step::kind_t::diff )
+						if ( step.kind == lane_ops::cmp_step::kind_t::diff )
 							return step.diff;
-						if ( step.kind == simd::cmp_step::kind_t::equal )
+						if ( step.kind == lane_ops::cmp_step::kind_t::equal )
 							continue;
 					}
 
@@ -406,7 +406,7 @@ namespace xstd::impl::utf::compare {
 	template<codec::encoding A, codec::encoding B>
 	inline constexpr bool equals( std::span<const typename A::unit> a, std::span<const typename B::unit> b ) {
 		if constexpr ( codec::same_encoding<A, B>() && !A::FOREIGN && !B::FOREIGN )
-			if ( !std::is_constant_evaluated() && simd::raw_eq( a, b ) )
+			if ( !std::is_constant_evaluated() && lane_ops::raw_eq( a, b ) )
 				return true;
 		return compare_impl<A, B>( a, b, false, true ) == 0;
 	}
@@ -414,7 +414,7 @@ namespace xstd::impl::utf::compare {
 	template<codec::encoding A, codec::encoding B>
 	inline constexpr bool equals_ignore_ascii_case( std::span<const typename A::unit> a, std::span<const typename B::unit> b ) {
 		if constexpr ( codec::same_encoding<A, B>() && !A::FOREIGN && !B::FOREIGN )
-			if ( !std::is_constant_evaluated() && simd::raw_eq_ignore_ascii_case<typename A::unit, simd::CMP_WIDE>( a, b ) )
+			if ( !std::is_constant_evaluated() && lane_ops::raw_eq_ignore_ascii_case<typename A::unit, lane_ops::CMP_WIDE>( a, b ) )
 				return true;
 		return compare_impl<A, B>( a, b, true, true ) == 0;
 	}
@@ -539,7 +539,7 @@ namespace xstd::impl::utf::offset {
 			uint64_t starts  = ~cont & live;
 			bool spill       = ( ( leads >> 63 ) | ( three >> 62 ) | ( four >> 61 ) ) != 0;
 			size_t end       = spill ? size_t( msb( starts ) ) : 64;
-			uint64_t counted = simd::low_bits( end );
+			uint64_t counted = lane_ops::low_bits( end );
 			uint64_t pairs   = wide ? ( plane << 1 ) | ( ( four << 1 ) & next ) : 0;
 			uint64_t units   = ( starts | pairs ) & counted;
 			size_t count     = popcnt( units );

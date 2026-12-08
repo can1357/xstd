@@ -2,7 +2,7 @@
 #include "type_helpers.hpp"
 #include "hashable.hpp"
 #include "utf.hpp"
-#include "xvector.hpp"
+#include "simd.hpp"
 #include "fnv.hpp"
 
 namespace xstd {
@@ -141,8 +141,8 @@ namespace xstd {
 							if constexpr ( sizeof( U ) == 1 ) {
 								value = *( const uint64_t* ) sv.data();
 							} else {
-								auto vec = xvec<I, 8>::load( ( const I* ) sv.data() );
-								value    = vec::cast<char>( vec ).template reinterpret<uint64_t>()[ 0 ];
+								auto vec = xstd::simd::unchecked_load<xstd::simd::vec<I, 8>>( ( const I* ) sv.data(), 8 );
+								value    = xstd::simd_bit_cast<uint64_t>( xstd::simd_cast<char>( vec ) )[ 0 ];
 							}
 							h.add_bytes( value & 0xDFDFDFDFDFDFDFDF );
 							sv.remove_prefix( 8 );

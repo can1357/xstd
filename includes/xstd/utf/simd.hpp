@@ -7,7 +7,7 @@
 #include "codec.hpp"
 #include "kernel.hpp"
 
-namespace xstd::impl::utf::simd {
+namespace xstd::impl::utf::lane_ops {
 	// Wide transcode lane count: four NEON registers on ARM and two
 	// register-resident x86 widening groups on Sapphire Rapids.
 	//
@@ -29,39 +29,37 @@ namespace xstd::impl::utf::simd {
 
 	// Bit i is set when pred holds for lane i. Pred sees one quarter at a
 	// time so AArch64 compares one group at a time and packs it with vpaddq.
-	//
 	template<typename U, typename F>
-	FORCE_INLINE inline uint64_t bits64( xvec<U, 64> block, F&& pred ) {
-		auto quarter = [ & ]<size_t I>() { return pred( block.template slice<I, 16>() ); };
+	FORCE_INLINE inline uint64_t bits64( xstd::simd::vec<U, 64> block, F&& pred ) {
+		const auto quarters = xstd::simd::chunk<16>( block );
 #if ARM64_TARGET
-		auto bytes = [ & ]<size_t I>() {
-			auto mask = vec::cast<int8_t>( quarter.template operator()<I>() );
-			return xstd::bit_cast<uint8x16_t>( mask._nat );
+		auto bytes = [ & ]( const auto& quarter ) {
+			const auto signed_bytes = -xstd::simd::mask<uint8_t, 16>( pred( quarter ) );
+			return xstd::simd_to_native<uint8x16_t>( signed_bytes );
 		};
-		const auto m0 = bytes.template operator()<0>();
-		const auto m1 = bytes.template operator()<16>();
-		const auto m2 = bytes.template operator()<32>();
-		const auto m3 = bytes.template operator()<48>();
+		const auto m0 = bytes( quarters[ 0 ] );
+		const auto m1 = bytes( quarters[ 1 ] );
+		const auto m2 = bytes( quarters[ 2 ] );
+		const auto m3 = bytes( quarters[ 3 ] );
 		return kernel::bitmask64( m0, m1, m2, m3 );
 #else
-		uint64_t bits = quarter.template operator()<0>().mask();
-		bits |= uint64_t( quarter.template operator()<16>().mask() ) << 16;
-		bits |= uint64_t( quarter.template operator()<32>().mask() ) << 32;
-		bits |= uint64_t( quarter.template operator()<48>().mask() ) << 48;
+		uint64_t bits = pred( quarters[ 0 ] ).to_ullong();
+		bits |= uint64_t( pred( quarters[ 1 ] ).to_ullong() ) << 16;
+		bits |= uint64_t( pred( quarters[ 2 ] ).to_ullong() ) << 32;
+		bits |= uint64_t( pred( quarters[ 3 ] ).to_ullong() ) << 48;
 		return bits;
 #endif
 	}
 
 	// bits64 for sixteen lanes.
-	//
 	template<typename U, typename F>
-	FORCE_INLINE inline uint64_t bits16( xvec<U, 16> v, F&& pred ) {
+	FORCE_INLINE inline uint64_t bits16( xstd::simd::vec<U, 16> v, F&& pred ) {
 #if ARM64_TARGET
-		auto mask       = vec::cast<int8_t>( pred( v ) );
+		auto mask       = -xstd::simd::mask<uint8_t, 16>( pred( v ) );
 		const auto zero = vdupq_n_u8( 0 );
-		return kernel::bitmask64( xstd::bit_cast<uint8x16_t>( mask._nat ), zero, zero, zero );
+		return kernel::bitmask64( xstd::simd_to_native<uint8x16_t>( mask ), zero, zero, zero );
 #else
-		return pred( v ).mask();
+		return pred( v ).to_ullong();
 #endif
 	}
 
@@ -74,18 +72,18 @@ namespace xstd::impl::utf::simd {
 		if ( n < 16 ) {
 			std::array<U, 16> padded{};
 			std::copy( units.begin(), units.end(), padded.begin() );
-			return bits16( vec::from( padded ), pred ) & low_bits( n );
+			return bits16( xstd::simd::unchecked_load<xstd::simd::vec<U, 16>>( padded ), pred ) & low_bits( n );
 		}
 		uint64_t bits = 0;
 		size_t at     = 0;
 		while ( at + 16 <= n ) {
-			bits |= bits16( xvec<U, 16>::load( units.data() + at ), pred ) << at;
+			bits |= bits16( xstd::simd::unchecked_load<xstd::simd::vec<U, 16>>( units.data() + at, 16 ), pred ) << at;
 			at += 16;
 		}
 		if ( at < n ) {
 			// Overlapping lanes repeat bits already set.
 			//
-			bits |= bits16( xvec<U, 16>::load( units.data() + n - 16 ), pred ) << ( n - 16 );
+			bits |= bits16( xstd::simd::unchecked_load<xstd::simd::vec<U, 16>>( units.data() + n - 16, 16 ), pred ) << ( n - 16 );
 		}
 		return bits;
 	}
@@ -97,11 +95,11 @@ namespace xstd::impl::utf::simd {
 		enum class kind_t : uint8_t { block, short_ };
 		kind_t kind;
 		union {
-			xvec<U, BLOCK> block;
+			xstd::simd::vec<U, BLOCK> block;
 			std::span<const U> units;
 		};
 
-		FORCE_INLINE explicit window_view( xvec<U, BLOCK> v ) : kind( kind_t::block ), block( v ) {}
+		FORCE_INLINE explicit window_view( xstd::simd::vec<U, BLOCK> v ) : kind( kind_t::block ), block( v ) {}
 		FORCE_INLINE explicit window_view( std::span<const U> v ) : kind( kind_t::short_ ), units( v ) {}
 
 		// Bits outside a short window are always clear.
@@ -118,11 +116,8 @@ namespace xstd::impl::utf::simd {
 		template<typename F>
 		FORCE_INLINE bool any( F&& pred ) const {
 			if ( kind == kind_t::block ) {
-				auto hit = pred( block.template slice<0, 16>() );
-				hit |= pred( block.template slice<16, 16>() );
-				hit |= pred( block.template slice<32, 16>() );
-				hit |= pred( block.template slice<48, 16>() );
-				return !hit.is_zero();
+				const auto [ a, b, c, d ] = xstd::simd::chunk<16>( block );
+				return xstd::simd::any_of( pred( a ) | pred( b ) | pred( c ) | pred( d ) );
 			}
 			return bits( pred ) != 0;
 		}
@@ -137,9 +132,9 @@ namespace xstd::impl::utf::simd {
 		const size_t len = data.size();
 		assume( at < len );
 		if ( len - at >= BLOCK )
-			return { window_view<U>( xvec<U, BLOCK>::load( data.data() + at ) ), at };
+			return { window_view<U>( xstd::simd::unchecked_load<xstd::simd::vec<U, BLOCK>>( data.data() + at, BLOCK ) ), at };
 		if ( len >= BLOCK )
-			return { window_view<U>( xvec<U, BLOCK>::load( data.data() + len - BLOCK ) ), len - BLOCK };
+			return { window_view<U>( xstd::simd::unchecked_load<xstd::simd::vec<U, BLOCK>>( data.data() + len - BLOCK, BLOCK ) ), len - BLOCK };
 		return { window_view<U>( data.subspan( at ) ), at };
 	}
 
@@ -153,7 +148,7 @@ namespace xstd::impl::utf::simd {
 		assume( N <= limit && limit <= len );
 		size_t i = 0;
 		for ( ;; ) {
-			const auto v   = xvec<U, N>::load( data.data() + i );
+			const auto v   = xstd::simd::unchecked_load<xstd::simd::vec<U, N>>( data.data() + i, N );
 			const auto bad = unit::non_ascii_index( v );
 			f( v, i );
 			if ( bad )
@@ -182,29 +177,29 @@ namespace xstd::impl::utf::simd {
 		//
 		return byte_len == 0 || std::memcmp( a, b, byte_len ) == 0;
 #else
-		auto diff     = [ & ]<size_t N>( size_t offset ) { return xvec<uint8_t, N>::load( a + offset ) ^ xvec<uint8_t, N>::load( b + offset ); };
+		auto diff     = [ & ]<size_t N>( size_t offset ) { return xstd::simd::unchecked_load<xstd::simd::vec<uint8_t, N>>( a + offset, N ) ^ xstd::simd::unchecked_load<xstd::simd::vec<uint8_t, N>>( b + offset, N ); };
 		size_t offset = 0;
 		while ( byte_len - offset >= 256 ) {
 			const auto difference = ( diff.template operator()<64>( offset ) | diff.template operator()<64>( offset + 64 ) ) | ( diff.template operator()<64>( offset + 128 ) | diff.template operator()<64>( offset + 192 ) );
-			if ( !difference.is_zero() )
+			if ( !xstd::simd_zero_bits( difference ) )
 				return false;
 			offset += 256;
 		}
 		while ( byte_len - offset >= 128 ) {
 			const auto difference = diff.template operator()<64>( offset ) | diff.template operator()<64>( offset + 64 );
-			if ( !difference.is_zero() )
+			if ( !xstd::simd_zero_bits( difference ) )
 				return false;
 			offset += 128;
 		}
 		while ( byte_len - offset >= 16 ) {
-			if ( !diff.template operator()<16>( offset ).is_zero() )
+			if ( !xstd::simd_zero_bits( diff.template operator()<16>( offset ) ) )
 				return false;
 			offset += 16;
 		}
 		if ( offset == byte_len )
 			return true;
 		if ( byte_len >= 16 )
-			return diff.template operator()<16>( byte_len - 16 ).is_zero();
+			return xstd::simd_zero_bits( diff.template operator()<16>( byte_len - 16 ) );
 		return std::memcmp( a + offset, b + offset, byte_len - offset ) == 0;
 #endif
 	}
@@ -226,9 +221,9 @@ namespace xstd::impl::utf::simd {
 
 		size_t i = 0;
 		for ( ;; ) {
-			const auto va = unit::fold_case( xvec<U, N>::load( a.data() + i ), 'A' );
-			const auto vb = unit::fold_case( xvec<U, N>::load( b.data() + i ), 'A' );
-			if ( !va.equals( vb ) )
+			const auto va = unit::fold_case( xstd::simd::unchecked_load<xstd::simd::vec<U, N>>( a.data() + i, N ), 'A' );
+			const auto vb = unit::fold_case( xstd::simd::unchecked_load<xstd::simd::vec<U, N>>( b.data() + i, N ), 'A' );
+			if ( !xstd::simd::all_of( va == vb ) )
 				return false;
 			i += N;
 			if ( i + N > len ) {
@@ -257,8 +252,8 @@ namespace xstd::impl::utf::simd {
 		size_t i = 0;
 		cmp_step step;
 		for ( ;; ) {
-			auto va = xvec<uint8_t, N>::load( a.data() + i );
-			auto vb = xvec<uint16_t, N>::load( b.data() + i );
+			auto va = xstd::simd::unchecked_load<xstd::simd::vec<uint8_t, N>>( a.data() + i, N );
+			auto vb = xstd::simd::unchecked_load<xstd::simd::vec<uint16_t, N>>( b.data() + i, N );
 			if ( unit::non_ascii_index( va ) || unit::non_ascii_index( vb ) ) {
 				step = { cmp_step::kind_t::non_ascii };
 				break;
@@ -267,7 +262,7 @@ namespace xstd::impl::utf::simd {
 				va = unit::fold_case( va, 'A' );
 				vb = unit::fold_case( vb, 'A' );
 			}
-			if ( !( unit::cast<uint16_t>( va ) != vb ).is_zero() ) {
+			if ( !xstd::simd::none_of( ( unit::cast<uint16_t>( va ) != vb ) ) ) {
 				step = { cmp_step::kind_t::diff, 1 };
 				break;
 			}
@@ -294,9 +289,9 @@ namespace xstd::impl::utf::simd {
 		size_t i = 0;
 		cmp_step step;
 		for ( ;; ) {
-			auto va = unit::widen( xvec<A, N>::load( a.data() + i ) );
-			auto vb = unit::widen( xvec<B, N>::load( b.data() + i ) );
-			if ( !( ( va | vb ) > uint32_t( 0x7f ) ).is_zero() ) {
+			auto va = unit::widen( xstd::simd::unchecked_load<xstd::simd::vec<A, N>>( a.data() + i, N ) );
+			auto vb = unit::widen( xstd::simd::unchecked_load<xstd::simd::vec<B, N>>( b.data() + i, N ) );
+			if ( !xstd::simd::none_of( ( ( va | vb ) > uint32_t( 0x7f ) ) ) ) {
 				step = { cmp_step::kind_t::non_ascii };
 				break;
 			}
@@ -305,12 +300,12 @@ namespace xstd::impl::utf::simd {
 				vb = unit::fold_case( vb, 'A' );
 			}
 			const auto ne = va != vb;
-			if ( !ne.is_zero() ) {
+			if ( !xstd::simd::none_of( ne ) ) {
 				if ( for_eq ) {
 					step = { cmp_step::kind_t::diff, 1 };
 				} else {
-					const size_t p = lsb( ne.mask() );
-					step           = { cmp_step::kind_t::diff, int64_t( va.at( p ) ) - int64_t( vb.at( p ) ) };
+					const size_t p = lsb( ne.to_ullong() );
+					step           = { cmp_step::kind_t::diff, int64_t( va[ p ] ) - int64_t( vb[ p ] ) };
 				}
 				break;
 			}
@@ -338,22 +333,21 @@ namespace xstd::impl::utf::simd {
 	FORCE_INLINE inline size_t plain_prefix_n( std::span<const U> data ) {
 		size_t i = 0;
 		while ( i + N <= data.size() ) {
-			const auto v = native_units<Foreign>( xvec<U, N>::load( data.data() + i ) );
+			const auto v = native_units<Foreign>( xstd::simd::unchecked_load<xstd::simd::vec<U, N>>( data.data() + i, N ) );
 			if ( auto p = unit::non_plain_index( v ) )
 				return i + *p;
 			i += N;
 		}
 		// Sweep any remaining full narrow windows, then overlap the last load.
-		//
 		while ( i + CMP_WIDE <= data.size() ) {
-			const auto v = native_units<Foreign>( xvec<U, CMP_WIDE>::load( data.data() + i ) );
+			const auto v = native_units<Foreign>( xstd::simd::unchecked_load<xstd::simd::vec<U, CMP_WIDE>>( data.data() + i, CMP_WIDE ) );
 			if ( auto p = unit::non_plain_index( v ) )
 				return i + *p;
 			i += CMP_WIDE;
 		}
 		if ( i < data.size() && data.size() >= CMP_WIDE ) {
 			const size_t start = data.size() - CMP_WIDE;
-			const auto v       = native_units<Foreign>( xvec<U, CMP_WIDE>::load( data.data() + start ) );
+			const auto v       = native_units<Foreign>( xstd::simd::unchecked_load<xstd::simd::vec<U, CMP_WIDE>>( data.data() + start, CMP_WIDE ) );
 			const auto p       = unit::non_plain_index( v );
 			return p ? start + *p : data.size();
 		}
@@ -373,9 +367,8 @@ namespace xstd::impl::utf::simd {
 		if constexpr ( sizeof( U ) == 1 ) {
 			// A single-register probe catches short ASCII spans without
 			// narrowing the stride of the long-run loop.
-			//
 			if ( data.size() >= CMP_WIDE ) {
-				const auto v = xvec<U, CMP_WIDE>::load( data.data() );
+				const auto v = xstd::simd::unchecked_load<xstd::simd::vec<U, CMP_WIDE>>( data.data(), CMP_WIDE );
 				if ( auto p = unit::non_plain_index( v ) )
 					return *p;
 			}
@@ -395,6 +388,6 @@ namespace xstd {
 		using C = string_unit_t<S>;
 		const string_view_t<S> view{ text };
 		const auto units = impl::utf::unit::as_units<typename E::unit>( std::span<const C>{ view.data(), view.size() } );
-		return impl::utf::simd::plain_prefix<typename E::unit, E::FOREIGN>( units );
+		return impl::utf::lane_ops::plain_prefix<typename E::unit, E::FOREIGN>( units );
 	}
 }

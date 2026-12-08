@@ -164,8 +164,8 @@ namespace xstd::impl::utf::normalize {
 		return written;
 	}
 
-	FORCE_INLINE inline uint64_t non_ascii_mask( xvec<uint8_t, 64> chunk ) { return chunk.mask(); }
-	FORCE_INLINE inline uint32_t non_ascii_mask_narrow( xvec<uint8_t, 16> chunk ) { return chunk.mask(); }
+	FORCE_INLINE inline uint64_t non_ascii_mask( xstd::simd::vec<uint8_t, 64> chunk ) { return xstd::simd_sign_bits( chunk ); }
+	FORCE_INLINE inline uint32_t non_ascii_mask_narrow( xstd::simd::vec<uint8_t, 16> chunk ) { return xstd::simd_sign_bits( chunk ); }
 
 	inline size_t ascii_prefix( std::span<const uint8_t> input ) {
 		if ( input.empty() || input[ 0 ] >= 0x80 )
@@ -173,28 +173,28 @@ namespace xstd::impl::utf::normalize {
 		const auto* data = input.data();
 		size_t at        = 0;
 		if ( input.size() >= 16 ) {
-			if ( auto mask = non_ascii_mask_narrow( xvec<uint8_t, 16>::load( data ) ) )
+			if ( auto mask = non_ascii_mask_narrow( xstd::simd::unchecked_load<xstd::simd::vec<uint8_t, 16>>( data, 16 ) ) )
 				return std::countr_zero( mask );
 			at = 16;
 		}
 		while ( input.size() - at >= 256 ) {
-			if ( auto m = non_ascii_mask( xvec<uint8_t, 64>::load( data + at ) ) )
+			if ( auto m = non_ascii_mask( xstd::simd::unchecked_load<xstd::simd::vec<uint8_t, 64>>( data + at, 64 ) ) )
 				return at + std::countr_zero( m );
-			if ( auto m = non_ascii_mask( xvec<uint8_t, 64>::load( data + at + 64 ) ) )
+			if ( auto m = non_ascii_mask( xstd::simd::unchecked_load<xstd::simd::vec<uint8_t, 64>>( data + at + 64, 64 ) ) )
 				return at + 64 + std::countr_zero( m );
-			if ( auto m = non_ascii_mask( xvec<uint8_t, 64>::load( data + at + 128 ) ) )
+			if ( auto m = non_ascii_mask( xstd::simd::unchecked_load<xstd::simd::vec<uint8_t, 64>>( data + at + 128, 64 ) ) )
 				return at + 128 + std::countr_zero( m );
-			if ( auto m = non_ascii_mask( xvec<uint8_t, 64>::load( data + at + 192 ) ) )
+			if ( auto m = non_ascii_mask( xstd::simd::unchecked_load<xstd::simd::vec<uint8_t, 64>>( data + at + 192, 64 ) ) )
 				return at + 192 + std::countr_zero( m );
 			at += 256;
 		}
 		while ( input.size() - at >= 64 ) {
-			if ( auto mask = non_ascii_mask( xvec<uint8_t, 64>::load( data + at ) ) )
+			if ( auto mask = non_ascii_mask( xstd::simd::unchecked_load<xstd::simd::vec<uint8_t, 64>>( data + at, 64 ) ) )
 				return at + std::countr_zero( mask );
 			at += 64;
 		}
 		while ( input.size() - at >= 16 ) {
-			if ( auto mask = non_ascii_mask_narrow( xvec<uint8_t, 16>::load( data + at ) ) )
+			if ( auto mask = non_ascii_mask_narrow( xstd::simd::unchecked_load<xstd::simd::vec<uint8_t, 16>>( data + at, 16 ) ) )
 				return at + std::countr_zero( mask );
 			at += 16;
 		}
@@ -207,7 +207,7 @@ namespace xstd::impl::utf::normalize {
 		if ( input.empty() || input.back() >= 0x80 )
 			return 0;
 		if ( input.size() >= 64 ) {
-			return std::countl_zero( non_ascii_mask( xvec<uint8_t, 64>::load( input.data() + input.size() - 64 ) ) );
+			return std::countl_zero( non_ascii_mask( xstd::simd::unchecked_load<xstd::simd::vec<uint8_t, 64>>( input.data() + input.size() - 64, 64 ) ) );
 		}
 		size_t at = input.size();
 		while ( at != 0 && input[ at - 1 ] < 0x80 )

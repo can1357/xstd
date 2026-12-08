@@ -17,7 +17,7 @@ namespace xstd::impl::utf::set {
 	inline constexpr size_t PROBE        = 4;
 	inline constexpr size_t TRIM_SCALAR  = 8;
 
-	using byte_mask = xvec<uint8_t, 16>::cmp_t;
+	using byte_mask = xstd::simd::vec<uint8_t, 16>::mask_type;
 
 	// Wide lanes narrow after clamping, but can never match above Latin-1.
 	//
@@ -26,11 +26,11 @@ namespace xstd::impl::utf::set {
 
 	template<typename U>
 	struct impl_wide {
-		using lanes = xvec<U, 16>;
+		using lanes = xstd::simd::vec<U, 16>;
 
 		static FORCE_INLINE inline lanes swap( lanes q ) { return unit::swap_bytes( q ); }
-		static FORCE_INLINE inline xvec<uint8_t, 16> saturate( lanes q ) { return vec::cast<uint8_t>( ( vec::min ) ( q, lanes::broadcast( 0xff ) ) ); }
-		static FORCE_INLINE inline byte_mask above_byte( lanes q ) { return vec::cast<xvec<uint8_t, 16>::cmpu_t>( q > U( 0xff ) ); }
+		static FORCE_INLINE inline xstd::simd::vec<uint8_t, 16> saturate( lanes q ) { return xstd::simd_cast<uint8_t>( ( xstd::simd::min ) ( q, lanes{ static_cast<typename lanes::value_type>( 0xff ) } ) ); }
+		static FORCE_INLINE inline byte_mask above_byte( lanes q ) { return byte_mask( q > U( 0xff ) ); }
 	};
 
 	template<> struct wide<uint16_t> : impl_wide<uint16_t> {};
@@ -84,7 +84,7 @@ namespace xstd {
 			return contains( impl::utf::unit::to_u32( u ) );
 		}
 
-		FORCE_INLINE inline impl::utf::set::byte_mask hits( xvec<uint8_t, 16> q ) const {
+		FORCE_INLINE inline impl::utf::set::byte_mask hits( xstd::simd::vec<uint8_t, 16> q ) const {
 			impl::utf::set::byte_mask hit{};
 			for ( size_t i = 0; i < len; ++i )
 				hit |= ( q - lo[ i ] ) <= span[ i ];
@@ -92,13 +92,13 @@ namespace xstd {
 		}
 
 		template<typename U, bool Foreign>
-		FORCE_INLINE inline impl::utf::set::byte_mask hits_wide( xvec<U, 16> q ) const {
+		FORCE_INLINE inline impl::utf::set::byte_mask hits_wide( xstd::simd::vec<U, 16> q ) const {
 			using W = impl::utf::set::wide<U>;
 			if constexpr ( Foreign )
 				q = W::swap( q );
 			auto hit = hits( W::saturate( q ) );
 			if ( contains( 0xff ) )
-				hit &= ~W::above_byte( q );
+				hit &= !W::above_byte( q );
 			return hit;
 		}
 
@@ -106,7 +106,7 @@ namespace xstd {
 		//
 		template<typename E>
 		FORCE_INLINE inline uint64_t bits( std::span<const typename E::unit> data, size_t at ) const {
-			const auto [ w, origin ] = impl::utf::simd::window( data, at );
+			const auto [ w, origin ] = impl::utf::lane_ops::window( data, at );
 			return w.bits( [ this ]( auto q ) {
 				if constexpr ( E::KIND == impl::utf::codec::kind::utf8 )
 					return hits( q );
@@ -119,7 +119,7 @@ namespace xstd {
 		FORCE_INLINE inline uint64_t select( std::span<const typename E::unit> data, size_t at ) const {
 			const uint64_t hit = bits<E>( data, at );
 			if constexpr ( Not )
-				return ~hit & impl::utf::simd::low_bits( data.size() - at );
+				return ~hit & impl::utf::lane_ops::low_bits( data.size() - at );
 			else
 				return hit;
 		}
@@ -137,7 +137,7 @@ namespace xstd {
 			if ( n >= set::SCALAR_BELOW ) {
 				if ( const auto head = select<E, Not>( data.first( 16 ), 0 ) )
 					return std::countr_zero( head );
-				for ( size_t at = 16; at < n; at += simd::BLOCK )
+				for ( size_t at = 16; at < n; at += lane_ops::BLOCK )
 					if ( const auto hit = select<E, Not>( data, at ) )
 						return at + std::countr_zero( hit );
 			}
@@ -156,7 +156,7 @@ namespace xstd {
 				if ( const auto tail = select<E, Not>( data, n - 16 ) )
 					return n - 16 + set::top( tail );
 				for ( size_t end = n - 16; end != 0; ) {
-					const size_t at = end > simd::BLOCK ? end - simd::BLOCK : 0;
+					const size_t at = end > lane_ops::BLOCK ? end - lane_ops::BLOCK : 0;
 					if ( const auto hit = select<E, Not>( data.first( end ), at ) )
 						return at + set::top( hit );
 					end = at;
@@ -264,7 +264,7 @@ namespace xstd {
 				for ( const auto u : data )
 					total += has<E>( u );
 			} else {
-				for ( size_t at = 0; at < data.size(); at += simd::BLOCK )
+				for ( size_t at = 0; at < data.size(); at += lane_ops::BLOCK )
 					total += std::popcount( bits<E>( data, at ) );
 			}
 			return total;
@@ -348,13 +348,13 @@ namespace xstd {
 			const size_t at = next_at;
 			if ( at >= input.size() )
 				return false;
-			const uint64_t field  = ~set.bits<E>( unit_set::units<E>( input ), at ) & simd::low_bits( input.size() - at );
+			const uint64_t field  = ~set.bits<E>( unit_set::units<E>( input ), at ) & lane_ops::low_bits( input.size() - at );
 			const uint64_t before = ( field << 1 ) | carry;
 			starts                = field & ~before;
 			ends                  = ~field & before;
 			carry                 = field >> 63;
 			base                  = at;
-			next_at               = at + simd::BLOCK;
+			next_at               = at + lane_ops::BLOCK;
 			return true;
 		}
 

@@ -2,7 +2,8 @@
 #include <numeric>
 #include <string>
 #include <string_view>
-#include "xvector.hpp"
+#include <algorithm>
+#include "simd.hpp"
 #include "type_helpers.hpp"
 
 // Implements a simple hex dump.
@@ -25,59 +26,52 @@ namespace xstd::fmt {
 		return out;
 	}
 
-	// Optimized hexdump for constant size input with no configuration.
-	//
+	namespace impl {
+		// Encode one power-of-two block of bytes to two hex digits per byte.
+		template<bool Uppercase, class C, size_t N>
+		FORCE_INLINE constexpr auto print_hex_block( std::span<const uint8_t, N> data ) {
+			using Digit              = convert_uint_t<C>;
+			using Pair               = std::conditional_t<sizeof( C ) == 1, uint16_t, uint32_t>;
+			constexpr auto shift     = sizeof( Digit ) * 8 + 4;
+			constexpr auto pair_mask = Pair( ( Pair( 15 ) << ( sizeof( Digit ) * 8 ) ) | 15 );
+			constexpr auto letter    = Digit( ( Uppercase ? 'A' : 'a' ) - '0' - 10 );
+			auto pairs               = xstd::simd_cast<Pair>( xstd::simd::unchecked_load<xstd::simd::vec<uint8_t, N>>( data ) );
+			pairs                    = ( ( pairs | ( pairs << shift ) ) >> 4 ) & pair_mask;
+			auto digits              = xstd::simd_bit_cast<Digit>( pairs ) + Digit( '0' );
+			digits += xstd::simd::select( digits > Digit( '9' ), decltype( digits )( letter ), decltype( digits ){} );
+			return xstd::simd_to_native<std::array<C, 2 * N>>( digits );
+		}
+
+		template<bool Uppercase, class C, size_t N>
+		FORCE_INLINE constexpr std::array<C, 2 * N> print_hex_units( std::span<const uint8_t, N> data ) {
+			constexpr size_t block_size = 32;
+			if constexpr ( N > 0 && N <= block_size && std::has_single_bit( N ) ) {
+				return print_hex_block<Uppercase, C>( data );
+			} else {
+				std::array<C, 2 * N> out{};
+				size_t i = 0;
+				for ( ; N - i >= block_size; i += block_size ) {
+					const auto block = print_hex_block<Uppercase, C>( std::span<const uint8_t, block_size>( data.data() + i, block_size ) );
+					std::copy( block.begin(), block.end(), out.begin() + 2 * i );
+				}
+				const auto digit = []( uint8_t n ) { return C( n < 10 ? '0' + n : ( Uppercase ? 'A' : 'a' ) + n - 10 ); };
+				for ( ; i != N; ++i ) {
+					out[ 2 * i ]     = digit( data[ i ] >> 4 );
+					out[ 2 * i + 1 ] = digit( data[ i ] & 15 );
+				}
+				return out;
+			}
+		}
+	}
+
+	// Optimized hexdump for constant-size input with no configuration.
 	template<bool Uppercase, size_t N>
 	FORCE_INLINE inline constexpr std::array<char, 2 * N> print_hex( const std::array<uint8_t, N>& data ) {
-		// GCC vector extensions require a power-of-two element count; pad odd sizes and truncate the result.
-		if constexpr ( N != std::bit_ceil( N ) ) {
-			std::array<uint8_t, std::bit_ceil( N )> padded = {};
-			for ( size_t i = 0; i != N; i++ )
-				padded[ i ] = data[ i ];
-			auto full                   = print_hex<Uppercase>( padded );
-			std::array<char, 2 * N> out = {};
-			for ( size_t i = 0; i != 2 * N; i++ )
-				out[ i ] = full[ i ];
-			return out;
-		} else {
-			constexpr char K = ( Uppercase ? 'A' : 'a' ) - '0' - 10;
-
-			auto x = vec::cast<uint16_t>( vec::from( data ) );
-			x |= ( x << 12 );
-			x >>= 4;
-			x &= 0x0F0F;
-
-			auto chars = x.template reinterpret<uint8_t>();
-			chars += '0';
-			chars += ( chars > '9' ) & K;
-			return xstd::bit_cast<std::array<char, 2 * N>>( chars.to_array() );
-		}
+		return impl::print_hex_units<Uppercase, char>( std::span{ data } );
 	}
 	template<bool Uppercase, size_t N>
 	FORCE_INLINE inline constexpr std::array<char16_t, 2 * N> print_hex16( const std::array<uint8_t, N>& data ) {
-		// GCC vector extensions require a power-of-two element count; pad odd sizes and truncate the result.
-		if constexpr ( N != std::bit_ceil( N ) ) {
-			std::array<uint8_t, std::bit_ceil( N )> padded = {};
-			for ( size_t i = 0; i != N; i++ )
-				padded[ i ] = data[ i ];
-			auto full                       = print_hex16<Uppercase>( padded );
-			std::array<char16_t, 2 * N> out = {};
-			for ( size_t i = 0; i != 2 * N; i++ )
-				out[ i ] = full[ i ];
-			return out;
-		} else {
-			constexpr char K = ( Uppercase ? 'A' : 'a' ) - '0' - 10;
-
-			auto x = vec::cast<uint32_t>( vec::from( data ) );
-			x |= ( x << 20 );
-			x >>= 4;
-			x &= 0x000F000F;
-
-			auto chars = x.template reinterpret<uint16_t>();
-			chars += '0';
-			chars += ( chars > '9' ) & K;
-			return xstd::bit_cast<std::array<char16_t, 2 * N>>( chars.to_array() );
-		}
+		return impl::print_hex_units<Uppercase, char16_t>( std::span{ data } );
 	}
 	template<bool Uppercase, typename T>
 	FORCE_INLINE inline constexpr std::array<char, 2 * sizeof( T )> print_hex( const T& data ) {

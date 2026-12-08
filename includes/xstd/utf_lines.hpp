@@ -53,8 +53,8 @@ namespace xstd::impl::utf::lines {
 	// Wide terminators occupy one unit, swapping foreign lanes before comparing.
 	//
 	template<typename U, bool Foreign>
-	FORCE_INLINE inline uint64_t classify_wide( const simd::window_view<U>& w, line_ends ends ) {
-		const auto native = []( xvec<U, 16> q ) {
+	FORCE_INLINE inline uint64_t classify_wide( const lane_ops::window_view<U>& w, line_ends ends ) {
+		const auto native = []( xstd::simd::vec<U, 16> q ) {
 			if constexpr ( Foreign )
 				return unit::swap_bytes( q );
 			else
@@ -76,7 +76,7 @@ namespace xstd::impl::utf::lines {
 	// Mark NEL, LS and PS on their last byte. The previous two bytes
 	// complete terminators that start before the window.
 	//
-	FORCE_INLINE inline uint64_t unicode_u8( const simd::window_view<uint8_t>& w, std::span<const uint8_t> input, size_t origin ) {
+	FORCE_INLINE inline uint64_t unicode_u8( const lane_ops::window_view<uint8_t>& w, std::span<const uint8_t> input, size_t origin ) {
 		const uint64_t ascii = w.bits( []( auto v ) { return ( ( v - uint8_t( 0x0a ) ) <= uint8_t( 3 ) ) | ( ( v - uint8_t( 0x1c ) ) <= uint8_t( 2 ) ); } );
 		if ( !w.any( []( auto v ) { return v >= uint8_t( 0x80 ); } ) )
 			return ascii;
@@ -95,7 +95,7 @@ namespace xstd::impl::utf::lines {
 	//
 	template<typename E>
 	FORCE_INLINE inline uint64_t classify( std::span<const typename E::unit> input, size_t at, line_ends ends ) {
-		const auto [ w, origin ] = simd::window( input, at );
+		const auto [ w, origin ] = lane_ops::window( input, at );
 		uint64_t bits;
 		if constexpr ( E::KIND == codec::kind::utf8 ) {
 			if ( ends == line_ends::lf )
@@ -110,14 +110,13 @@ namespace xstd::impl::utf::lines {
 		return bits >> ( at - origin );
 	}
 
-	// Count LF (plus lone CR in universal mode) by subtracting byte-lane
+	// Count LF (plus lone CR in universal mode) by accumulating byte-lane
 	// comparison masks. Widen every 255 blocks, before a lane can overflow.
-	//
 	inline size_t count_ends_u8( std::span<const uint8_t> data, bool universal ) {
-		using lanes       = xvec<uint8_t, 16>;
+		using lanes       = xstd::simd::vec<uint8_t, 16>;
 		constexpr auto lf = uint8_t( LF ), cr = uint8_t( CR );
 		// CRLF detection needs one byte of lookahead.
-		const size_t reach = simd::BLOCK + universal;
+		const size_t reach = lane_ops::BLOCK + universal;
 		size_t total = 0, at = 0;
 		while ( data.size() - at >= reach ) {
 			std::array<lanes, 4> sums{};
@@ -125,24 +124,24 @@ namespace xstd::impl::utf::lines {
 			while ( blocks < 255 && data.size() - at >= reach ) {
 				for ( size_t k = 0; k < sums.size(); ++k ) {
 					const auto p = data.data() + at + k * 16;
-					const auto v = lanes::load( p );
+					const auto v = xstd::simd::unchecked_load<lanes>( p, lanes::size() );
 					auto ends    = v == lf;
 					if ( universal ) {
-						const auto after = lanes::load( p + 1 );
+						const auto after = xstd::simd::unchecked_load<lanes>( p + 1, lanes::size() );
 						const auto crlf  = ( v == cr ) & ( after == lf );
-						ends |= ( v == cr ) & ~crlf;
+						ends |= ( v == cr ) & !crlf;
 					}
-					sums[ k ] -= vec::cast<uint8_t>( ends );
+					sums[ k ] += static_cast<lanes>( ends );
 				}
-				at += simd::BLOCK;
+				at += lane_ops::BLOCK;
 				++blocks;
 			}
 			for ( const auto& sum : sums )
-				total += vec::reduce_add( vec::cast<uint16_t>( sum ) );
+				total += xstd::simd::reduce( xstd::simd_cast<uint16_t>( sum ) );
 		}
 		if ( at == data.size() )
 			return total;
-		const auto [ w, origin ] = simd::window( data, at );
+		const auto [ w, origin ] = lane_ops::window( data, at );
 		const size_t shift       = at - origin;
 		const uint64_t lfs       = w.bits( [ = ]( auto v ) { return v == lf; } ) >> shift;
 		if ( !universal )
@@ -163,7 +162,7 @@ namespace xstd::impl::utf::lines {
 		unit_span units() const { return unit::as_units<typename E::unit>( std::span<const C>{ input.data(), input.size() } ); }
 
 		FORCE_INLINE inline bool advance() {
-			const size_t next = base + simd::BLOCK;
+			const size_t next = base + lane_ops::BLOCK;
 			if ( next >= input.size() )
 				return false;
 			base = next;
@@ -246,7 +245,7 @@ namespace xstd::impl::utf::lines {
 					continue;
 				if ( ends == line_ends::lf ) {
 					total += std::popcount( cursor.bits );
-					last = cursor.base + ( simd::BLOCK - std::countl_zero( cursor.bits ) );
+					last = cursor.base + ( lane_ops::BLOCK - std::countl_zero( cursor.bits ) );
 				} else {
 					while ( cursor.bits != 0 ) {
 						const size_t at = cursor.base + std::countr_zero( cursor.bits );

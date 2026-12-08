@@ -16,31 +16,31 @@
 // Time is O(n + c*m) for n haystack units, m needle units and c candidates.
 //
 namespace xstd::impl::utf::find {
-	using simd::BLOCK;
+	using lane_ops::BLOCK;
 
 	// Per-width operations for the two-probe SIMD filter.
 	//
 	template<unit::code_unit L>
 	struct lane {
 		template<bool Fold>
-		FORCE_INLINE static inline uint64_t pair_bits( xvec<L, BLOCK> x, std::array<L, 2> a, xvec<L, BLOCK> y, std::array<L, 2> b, bool single ) {
+		FORCE_INLINE static inline uint64_t pair_bits( xstd::simd::vec<L, BLOCK> x, std::array<L, 2> a, xstd::simd::vec<L, BLOCK> y, std::array<L, 2> b, bool single ) {
 			// A distance is zero exactly when its lane matches either alternative.
 			//
-			auto distance = []( xvec<L, BLOCK> v, std::array<L, 2> units ) {
+			auto distance = []( xstd::simd::vec<L, BLOCK> v, std::array<L, 2> units ) {
 				auto d = v ^ units[ 0 ];
 				if constexpr ( Fold )
-					return vec::min( d, v ^ units[ 1 ] );
+					return xstd::simd::min( d, v ^ units[ 1 ] );
 				else
 					return d;
 			};
 			auto misses = distance( x, a );
 			if ( !single )
 				misses |= distance( y, b );
-			return simd::bits64( misses, []( auto v ) { return v == L{ 0 }; } );
+			return lane_ops::bits64( misses, []( auto v ) { return v == L{ 0 }; } );
 		}
 
-		template<size_t N>
-		FORCE_INLINE static inline xvec<L, N> swap_lanes( xvec<L, N> v ) {
+		template<typename Abi>
+		FORCE_INLINE static inline xstd::simd::basic_vec<L, Abi> swap_lanes( xstd::simd::basic_vec<L, Abi> v ) {
 			return unit::swap_bytes( v );
 		}
 	};
@@ -99,17 +99,17 @@ namespace xstd::impl::utf::find {
 	//
 	template<typename L, bool Fold>
 	FORCE_INLINE inline uint64_t block( std::span<const L> hay, const struct probe& p, size_t at ) {
-		const auto x = xvec<L, BLOCK>::load( hay.data() + at );
-		const auto y = p.k == 0 ? x : xvec<L, BLOCK>::load( hay.data() + at + p.k );
+		const auto x = xstd::simd::unchecked_load<xstd::simd::vec<L, BLOCK>>( hay.data() + at, BLOCK );
+		const auto y = p.k == 0 ? x : xstd::simd::unchecked_load<xstd::simd::vec<L, BLOCK>>( hay.data() + at + p.k, BLOCK );
 		return lane<L>::template pair_bits<Fold>( x, lanes<L>( p.a ), y, lanes<L>( p.b ), p.k == 0 );
 	}
 
 	template<typename L>
-	FORCE_INLINE inline xvec<L, BLOCK> padded( std::span<const L> hay, size_t at ) {
+	FORCE_INLINE inline xstd::simd::vec<L, BLOCK> padded( std::span<const L> hay, size_t at ) {
 		const auto count = std::min( hay.size() - at, BLOCK );
 		std::array<L, BLOCK> data{};
 		std::memcpy( data.data(), hay.data() + at, count * sizeof( L ) );
-		return vec::from( data );
+		return xstd::simd::unchecked_load<xstd::simd::vec<L, BLOCK>>( data );
 	}
 
 	// For very short windows the scalar loop costs less than padding two blocks.
@@ -135,7 +135,7 @@ namespace xstd::impl::utf::find {
 		const auto y = p.k == 0 ? x : padded( hay, at + p.k );
 		// Zero padding can match a NUL probe; clip to real positions.
 		//
-		return lane<L>::template pair_bits<Fold>( x, { a0, a1 }, y, { b0, b1 }, p.k == 0 ) & simd::low_bits( count );
+		return lane<L>::template pair_bits<Fold>( x, { a0, a1 }, y, { b0, b1 }, p.k == 0 ) & lane_ops::low_bits( count );
 	}
 
 	// Candidate bits clipped to valid start positions. Bit i is position at + i.
@@ -157,16 +157,16 @@ namespace xstd::impl::utf::find {
 	FORCE_INLINE inline bool eq_fold( std::span<const L> a, std::span<const L> b ) {
 		constexpr size_t N = 16;
 		if constexpr ( !Foreign ) {
-			return simd::raw_eq_ignore_ascii_case<L, N>( a, b );
+			return lane_ops::raw_eq_ignore_ascii_case<L, N>( a, b );
 		} else {
 			const auto len = a.size();
 			if ( len < N ) {
 				return std::equal( a.begin(), a.end(), b.begin(), []( L x, L y ) { return unit::fold_case_scalar( value<L, true>( x ), 'A' ) == unit::fold_case_scalar( value<L, true>( y ), 'A' ); } );
 			}
-			auto fold = []( const L* p ) { return unit::fold_case( lane<L>::swap_lanes( xvec<L, N>::load( p ) ), 'A' ); };
+			auto fold = []( const L* p ) { return unit::fold_case( lane<L>::swap_lanes( xstd::simd::unchecked_load<xstd::simd::vec<L, N>>( p, N ) ), 'A' ); };
 			size_t i  = 0;
 			for ( ;; ) {
-				if ( !fold( a.data() + i ).equals( fold( b.data() + i ) ) )
+				if ( !xstd::simd::all_of( fold( a.data() + i ) == fold( b.data() + i ) ) )
 					return false;
 				i += N;
 				if ( len - i < N ) {
@@ -228,7 +228,7 @@ namespace xstd::impl::utf::find {
 		const auto p    = probe<L, Foreign, Fold>( needle );
 		for ( size_t hi = npos; hi != 0; ) {
 			const auto base = hi > BLOCK ? hi - BLOCK : 0;
-			auto bits       = window<L, Fold>( hay, npos, p, base ) & simd::low_bits( hi - base );
+			auto bits       = window<L, Fold>( hay, npos, p, base ) & lane_ops::low_bits( hi - base );
 			while ( bits != 0 ) {
 				const auto top = msb( bits );
 				const auto pos = base + top;

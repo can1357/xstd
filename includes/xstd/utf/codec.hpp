@@ -9,7 +9,7 @@
 #include <utility>
 #include "../bitwise.hpp"
 #include "../type_helpers.hpp"
-#include "../xvector.hpp"
+#include "../simd.hpp"
 
 namespace xstd::impl::utf::codec {
 	// Encoding family; each has exactly one raw unit type.
@@ -397,36 +397,32 @@ namespace xstd::impl::utf::unit {
 	FORCE_INLINE inline constexpr U swap_bytes( U u ) {
 		return bswap( u );
 	}
-	template<code_unit U, size_t N>
-	FORCE_INLINE inline constexpr xvec<U, N> swap_bytes( xvec<U, N> v ) {
-		if constexpr ( sizeof( U ) == 1 ) {
+	template<code_unit U, typename Abi>
+	FORCE_INLINE inline constexpr xstd::simd::basic_vec<U, Abi> swap_bytes( xstd::simd::basic_vec<U, Abi> v ) {
+		if constexpr ( sizeof( U ) == 1 )
 			return v;
-		} else {
-			return [ & ]<size_t... I>( std::index_sequence<I...> ) {
-				auto b = v.template reinterpret<uint8_t>();
-				return b.shuffle( b, std::integer_sequence<int, int( I ^ ( sizeof( U ) - 1 ) )...>{} ).template reinterpret<U>();
-			}( std::make_index_sequence<N * sizeof( U )>{} );
-		}
+		else
+			return xstd::simd::byteswap( v );
 	}
 
-	template<code_unit V, code_unit U, size_t N>
-	FORCE_INLINE inline constexpr xvec<V, N> cast( xvec<U, N> v ) {
-		return vec::cast<V>( v );
+	template<code_unit V, code_unit U, typename Abi>
+	FORCE_INLINE inline constexpr xstd::simd::rebind_t<V, xstd::simd::basic_vec<U, Abi>> cast( xstd::simd::basic_vec<U, Abi> v ) {
+		return xstd::simd_cast<V>( v );
 	}
-	template<code_unit U, size_t N>
-	FORCE_INLINE inline constexpr xvec<uint32_t, N> widen( xvec<U, N> v ) {
+	template<code_unit U, typename Abi>
+	FORCE_INLINE inline constexpr xstd::simd::rebind_t<uint32_t, xstd::simd::basic_vec<U, Abi>> widen( xstd::simd::basic_vec<U, Abi> v ) {
 		return cast<uint32_t>( v );
 	}
-	template<code_unit U, size_t N>
-	FORCE_INLINE inline constexpr xvec<U, N> narrow( xvec<uint32_t, N> v ) {
+	template<code_unit U, typename Abi>
+	FORCE_INLINE inline constexpr xstd::simd::rebind_t<U, xstd::simd::basic_vec<uint32_t, Abi>> narrow( xstd::simd::basic_vec<uint32_t, Abi> v ) {
 		return cast<U>( v );
 	}
 
 	// First lane above ASCII.
 	//
-	template<code_unit U, size_t N>
-	FORCE_INLINE inline constexpr std::optional<size_t> non_ascii_index( xvec<U, N> v ) {
-		const auto bits = ( v > U( 0x7f ) ).mask();
+	template<code_unit U, typename Abi>
+	FORCE_INLINE inline constexpr std::optional<size_t> non_ascii_index( xstd::simd::basic_vec<U, Abi> v ) {
+		const auto bits = ( v > U( 0x7f ) ).to_ullong();
 		if ( bits )
 			return size_t( lsb( bits ) );
 		return std::nullopt;
@@ -434,9 +430,9 @@ namespace xstd::impl::utf::unit {
 
 	// First lane outside the printable one-cell ASCII interval.
 	//
-	template<code_unit U, size_t N>
-	FORCE_INLINE inline constexpr std::optional<size_t> non_plain_index( xvec<U, N> v ) {
-		const auto bits = ( ( v - U( 0x20 ) ) > U( 0x5e ) ).mask();
+	template<code_unit U, typename Abi>
+	FORCE_INLINE inline constexpr std::optional<size_t> non_plain_index( xstd::simd::basic_vec<U, Abi> v ) {
+		const auto bits = ( ( v - U( 0x20 ) ) > U( 0x5e ) ).to_ullong();
 		if ( bits )
 			return size_t( lsb( bits ) );
 		return std::nullopt;
@@ -444,9 +440,9 @@ namespace xstd::impl::utf::unit {
 
 	// XOR 0x20 into lanes in base..=base+25 ('A' to lowercase, 'a' to uppercase).
 	//
-	template<code_unit U, size_t N>
-	FORCE_INLINE inline constexpr xvec<U, N> fold_case( xvec<U, N> v, uint32_t base ) {
-		return vec::select( ( v - U( base ) ) <= U( 25 ), v ^ U( 0x20 ), v );
+	template<code_unit U, typename Abi>
+	FORCE_INLINE inline constexpr xstd::simd::basic_vec<U, Abi> fold_case( xstd::simd::basic_vec<U, Abi> v, uint32_t base ) {
+		return xstd::simd::select( ( v - U( base ) ) <= U( 25 ), v ^ U( 0x20 ), v );
 	}
 
 	// Reinterpret a unit slice for dispatch or for viewing character storage

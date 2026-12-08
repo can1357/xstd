@@ -13,10 +13,6 @@
 #include "http.hpp"
 #include "vec_buffer.hpp"
 
-#if XSTD_VECTOR_EXT
-	#include "xvector.hpp"
-#endif
-
 // Define status codes and the traits.
 //
 namespace xstd {

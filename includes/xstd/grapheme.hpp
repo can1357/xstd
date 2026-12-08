@@ -216,7 +216,7 @@ namespace xstd::impl::utf::grapheme {
 		while ( !rest.empty() ) {
 			if constexpr ( !E::FOREIGN ) {
 				if ( uint32_t( rest.front() ) - 0x20u <= 0x5e ) {
-					auto run = simd::plain_prefix( rest );
+					auto run = lane_ops::plain_prefix( rest );
 					if ( run == rest.size() )
 						return count + run;
 					// The last unit may start a multi-codepoint cluster (e.g. a keycap).
@@ -280,7 +280,7 @@ namespace xstd::impl::utf::width {
 				if ( budget < window )
 					window = budget + 1;
 			}
-			auto run = simd::plain_prefix( rest.first( window ) );
+			auto run = lane_ops::plain_prefix( rest.first( window ) );
 			if ( run ) {
 				// A non-ASCII successor may change the last ASCII unit's width.
 				auto take = run - size_t( run < rest.size() && rest[ run ] >= 0x80 );
@@ -391,17 +391,17 @@ namespace xstd::impl::utf::width {
 
 	FORCE_INLINE inline size_t wide_run_48( const uint8_t* bytes, uint16_t ( &points )[ WIDE_RUN ] ) {
 		auto [ leads, middles, tails ] = kernel::load_utf8_3x16( bytes );
-		auto continuation              = []( xvec<uint8_t, WIDE_RUN> v ) { return ( v & uint8_t( 0xc0 ) ) == uint8_t( 0x80 ); };
+		auto continuation              = []( xstd::simd::vec<uint8_t, WIDE_RUN> v ) { return ( v & uint8_t( 0xc0 ) ) == uint8_t( 0x80 ); };
 		auto shaped                    = ( ( leads & uint8_t( 0xf0 ) ) == uint8_t( 0xe0 ) ) & continuation( middles ) & continuation( tails );
 		auto decoded                   = kernel::decode_utf8_3x16( leads, middles, tails );
-		store_misaligned( points, decoded );
-		using lanes = xvec<uint16_t, WIDE_RUN>;
-		auto known  = lanes::cmp_t::broadcast( 0 );
+		xstd::simd::unchecked_store( decoded, points, decltype( decoded )::size() );
+		using lanes = xstd::simd::vec<uint16_t, WIDE_RUN>;
+		auto known  = lanes::mask_type{};
 		for ( auto [ first, last ] : WIDE_RANGES )
 			known = known | ( ( decoded - first ) <= uint16_t( last - first ) );
-		auto unshaped = ( ~shaped ).mask();
+		auto unshaped = ( !shaped ).to_ullong();
 		size_t run    = unshaped ? size_t( lsb( unshaped ) ) : WIDE_RUN;
-		auto unknown  = ( ~known ).mask() & ( ( uint32_t( 1 ) << run ) - 1 );
+		auto unknown  = ( !known ).to_ullong() & ( ( uint32_t( 1 ) << run ) - 1 );
 		while ( unknown ) {
 			auto lane = size_t( lsb( unknown ) );
 			auto cp   = points[ lane ];

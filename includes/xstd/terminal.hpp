@@ -23,7 +23,7 @@ namespace xstd::impl::utf::truncate {
 			if constexpr ( !E::FOREIGN ) {
 				const auto remaining = input.subspan( pos );
 				const size_t budget  = max_width - width;
-				const size_t run     = simd::plain_prefix( remaining.first( plain_window( remaining.size(), budget ) ) );
+				const size_t run     = lane_ops::plain_prefix( remaining.first( plain_window( remaining.size(), budget ) ) );
 				if ( run ) {
 					if ( run == remaining.size() ) {
 						const size_t take = std::min( run, budget );
@@ -64,7 +64,7 @@ namespace xstd::impl::utf::truncate {
 			if constexpr ( !E::FOREIGN ) {
 				const auto remaining = input.subspan( pos );
 				const size_t budget  = columns - width;
-				const size_t run     = simd::plain_prefix( remaining.first( plain_window( remaining.size(), budget ) ) );
+				const size_t run     = lane_ops::plain_prefix( remaining.first( plain_window( remaining.size(), budget ) ) );
 				if ( run ) {
 					const size_t safe = run - ( run < remaining.size() );
 					const size_t take = std::min( safe, budget );
@@ -288,20 +288,20 @@ namespace xstd::impl::utf::strip {
 
 	template<typename U, size_t N, typename Locate, typename Candidate>
 	FORCE_INLINE inline size_t find_vectorized( std::span<const U> input, size_t at, Locate locate, Candidate is_candidate ) {
-		using V = xvec<U, N>;
+		using V = xstd::simd::vec<U, N>;
 		while ( input.size() - at >= N * 4 ) {
-			if ( auto found = locate( V::load( input.data() + at ) ) )
+			if ( auto found = locate( xstd::simd::unchecked_load<V>( input.data() + at, V::size() ) ) )
 				return at + *found;
-			if ( auto found = locate( V::load( input.data() + at + N ) ) )
+			if ( auto found = locate( xstd::simd::unchecked_load<V>( input.data() + at + N, V::size() ) ) )
 				return at + N + *found;
-			if ( auto found = locate( V::load( input.data() + at + N * 2 ) ) )
+			if ( auto found = locate( xstd::simd::unchecked_load<V>( input.data() + at + N * 2, V::size() ) ) )
 				return at + N * 2 + *found;
-			if ( auto found = locate( V::load( input.data() + at + N * 3 ) ) )
+			if ( auto found = locate( xstd::simd::unchecked_load<V>( input.data() + at + N * 3, V::size() ) ) )
 				return at + N * 3 + *found;
 			at += N * 4;
 		}
 		while ( input.size() - at >= N ) {
-			if ( auto found = locate( V::load( input.data() + at ) ) )
+			if ( auto found = locate( xstd::simd::unchecked_load<V>( input.data() + at, V::size() ) ) )
 				return at + *found;
 			at += N;
 		}
@@ -310,74 +310,69 @@ namespace xstd::impl::utf::strip {
 		return at;
 	}
 
-	template<size_t N>
-	FORCE_INLINE inline std::optional<size_t> escape_mask_u8( xvec<uint8_t, N> chunk ) {
+	template<typename Abi>
+	FORCE_INLINE inline std::optional<size_t> escape_mask_u8( xstd::simd::basic_vec<uint8_t, Abi> chunk ) {
 		// The scalar state machine refines C2 false positives from the SIMD scan.
 		//
 		const auto matches = ( chunk == uint8_t( ESC ) ) | ( chunk == uint8_t( 0xc2 ) );
-		if ( matches.is_zero() )
+		if ( xstd::simd::none_of( matches ) )
 			return std::nullopt;
-		return lsb( matches.mask() );
+		return lsb( matches.to_ullong() );
 	}
 
-	template<bool Foreign, typename U, size_t N>
-	FORCE_INLINE inline std::optional<size_t> escape_mask( xvec<U, N> chunk ) {
+	template<bool Foreign, typename U, typename Abi>
+	FORCE_INLINE inline std::optional<size_t> escape_mask( xstd::simd::basic_vec<U, Abi> chunk ) {
 		if constexpr ( Foreign )
 			chunk = unit::swap_bytes( chunk );
 		// Cheap broad comparison before checking the exact introducers.
-		if ( ( ( chunk & U( ~0x8f ) ) == U( 0x10 ) ).is_zero() )
+		if ( xstd::simd::none_of( ( ( chunk & U( ~0x8f ) ) == U( 0x10 ) ) ) )
 			return std::nullopt;
 		const auto exact = ( chunk == U( ESC ) ) | ( chunk == U( DCS ) ) | ( chunk == U( SOS ) ) | ( chunk == U( CSI ) ) | ( chunk == U( OSC ) ) | ( chunk == U( PM ) ) | ( chunk == U( APC ) );
-		const auto bits  = exact.mask();
+		const auto bits  = exact.to_ullong();
 		if ( bits )
 			return lsb( bits );
 		return std::nullopt;
 	}
 
-	template<bool Foreign, size_t N>
-	FORCE_INLINE inline auto escape_mask_u16( xvec<uint16_t, N> chunk ) {
-		return escape_mask<Foreign>( chunk );
-	}
-	template<bool Foreign, size_t N>
-	FORCE_INLINE inline auto escape_mask_u32( xvec<uint32_t, N> chunk ) {
-		return escape_mask<Foreign>( chunk );
-	}
-
 	FORCE_INLINE inline size_t find_u8( std::span<const uint8_t> input, size_t start ) {
 		if ( input.size() - start >= 16 ) {
-			if ( auto found = escape_mask_u8( xvec<uint8_t, 16>::load( input.data() + start ) ) )
+			if ( auto found = escape_mask_u8( xstd::simd::unchecked_load<xstd::simd::vec<uint8_t, 16>>( input.data() + start, 16 ) ) )
 				return start + *found;
 			start += 16;
 		}
-		return find_vectorized<uint8_t, 64>( input, start, escape_mask_u8<64>, []( uint8_t c ) { return c == ESC || c == 0xc2; } );
+		return find_vectorized<uint8_t, 64>( input, start, []( auto q ) { return escape_mask_u8( q ); }, []( uint8_t c ) { return c == ESC || c == 0xc2; } );
 	}
 
 	template<bool Foreign>
 	FORCE_INLINE inline size_t find_u16( std::span<const uint16_t> input, size_t start ) {
 		if ( input.size() - start >= 8 ) {
-			if ( auto found = escape_mask_u16<Foreign>( xvec<uint16_t, 8>::load( input.data() + start ) ) )
+			if ( auto found = escape_mask<Foreign>( xstd::simd::unchecked_load<xstd::simd::vec<uint16_t, 8>>( input.data() + start, 8 ) ) )
 				return start + *found;
 			start += 8;
 		}
-		return find_vectorized<uint16_t, 32>( input, start, escape_mask_u16<Foreign, 32>, []( uint16_t c ) {
-			if constexpr ( Foreign )
-				c = unit::swap_bytes( c );
-			return is_introducer( c );
-		} );
+		return find_vectorized<uint16_t, 32>(
+			input, start, []( auto q ) { return escape_mask<Foreign>( q ); },
+			[]( uint16_t c ) {
+				if constexpr ( Foreign )
+					c = unit::swap_bytes( c );
+				return is_introducer( c );
+			} );
 	}
 
 	template<bool Foreign>
 	FORCE_INLINE inline size_t find_u32( std::span<const uint32_t> input, size_t start ) {
 		if ( input.size() - start >= 4 ) {
-			if ( auto found = escape_mask_u32<Foreign>( xvec<uint32_t, 4>::load( input.data() + start ) ) )
+			if ( auto found = escape_mask<Foreign>( xstd::simd::unchecked_load<xstd::simd::vec<uint32_t, 4>>( input.data() + start, 4 ) ) )
 				return start + *found;
 			start += 4;
 		}
-		return find_vectorized<uint32_t, 16>( input, start, escape_mask_u32<Foreign, 16>, []( uint32_t c ) {
-			if constexpr ( Foreign )
-				c = unit::swap_bytes( c );
-			return is_introducer( c );
-		} );
+		return find_vectorized<uint32_t, 16>(
+			input, start, []( auto q ) { return escape_mask<Foreign>( q ); },
+			[]( uint32_t c ) {
+				if constexpr ( Foreign )
+					c = unit::swap_bytes( c );
+				return is_introducer( c );
+			} );
 	}
 
 	template<typename E>
@@ -496,8 +491,8 @@ namespace xstd::impl::utf::strip {
 		if ( destination == source )
 			return;
 		while ( end - source >= N ) {
-			const auto chunk = xvec<U, N>::load( input.data() + source );
-			store_misaligned( input.data() + destination, chunk );
+			const auto chunk = xstd::simd::unchecked_load<xstd::simd::vec<U, N>>( input.data() + source, N );
+			xstd::simd::unchecked_store( chunk, input.data() + destination, decltype( chunk )::size() );
 			source += N;
 			destination += N;
 		}
@@ -545,19 +540,19 @@ namespace xstd::impl::utf::strip {
 	}
 
 	inline size_t copy_find_u8( std::span<const uint8_t> input, uint8_t* output ) {
-		using V              = xvec<uint8_t, 64>;
+		using V              = xstd::simd::vec<uint8_t, 64>;
 		const auto copy_tail = [ & ]( size_t at ) {
 			if ( at != input.size() )
 				std::memcpy( output + at, input.data() + at, input.size() - at );
 		};
 		size_t at = 0;
 		while ( input.size() - at >= 256 ) {
-			const auto a = V::load( input.data() + at ), b = V::load( input.data() + at + 64 );
-			const auto c = V::load( input.data() + at + 128 ), d = V::load( input.data() + at + 192 );
-			store_misaligned( output + at, a );
-			store_misaligned( output + at + 64, b );
-			store_misaligned( output + at + 128, c );
-			store_misaligned( output + at + 192, d );
+			const auto a = xstd::simd::unchecked_load<V>( input.data() + at, V::size() ), b = xstd::simd::unchecked_load<V>( input.data() + at + 64, V::size() );
+			const auto c = xstd::simd::unchecked_load<V>( input.data() + at + 128, V::size() ), d = xstd::simd::unchecked_load<V>( input.data() + at + 192, V::size() );
+			xstd::simd::unchecked_store( a, output + at, decltype( a )::size() );
+			xstd::simd::unchecked_store( b, output + at + 64, decltype( b )::size() );
+			xstd::simd::unchecked_store( c, output + at + 128, decltype( c )::size() );
+			xstd::simd::unchecked_store( d, output + at + 192, decltype( d )::size() );
 			auto found = escape_mask_u8( a );
 			if ( !found ) {
 				if ( auto n = escape_mask_u8( b ) )
@@ -578,8 +573,8 @@ namespace xstd::impl::utf::strip {
 			at += 256;
 		}
 		while ( input.size() - at >= 64 ) {
-			const auto chunk = V::load( input.data() + at );
-			store_misaligned( output + at, chunk );
+			const auto chunk = xstd::simd::unchecked_load<V>( input.data() + at, V::size() );
+			xstd::simd::unchecked_store( chunk, output + at, decltype( chunk )::size() );
 			if ( auto found = escape_mask_u8( chunk ) ) {
 				copy_tail( at + 64 );
 				return at + *found;

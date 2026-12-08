@@ -10,60 +10,61 @@
 namespace xstd::impl::utf::native {
 	// Concatenate two truncating-narrowed eight-unit vectors into 16 bytes.
 	//
-	FORCE_INLINE inline xvec<uint8_t, 16> narrow_16( xvec<uint16_t, 8> a, xvec<uint16_t, 8> b ) { return vec::cast<uint8_t>( a ).combine( vec::cast<uint8_t>( b ) ); }
-	FORCE_INLINE inline xvec<uint8_t, 16> narrow32_16( xvec<uint32_t, 8> a, xvec<uint32_t, 8> b ) { return vec::cast<uint8_t>( a ).combine( vec::cast<uint8_t>( b ) ); }
+	FORCE_INLINE inline xstd::simd::vec<uint8_t, 16> narrow_16( xstd::simd::vec<uint16_t, 8> a, xstd::simd::vec<uint16_t, 8> b ) { return xstd::simd::cat( xstd::simd_cast<uint8_t>( a ), xstd::simd_cast<uint8_t>( b ) ); }
+	FORCE_INLINE inline xstd::simd::vec<uint8_t, 16> narrow32_16( xstd::simd::vec<uint32_t, 8> a, xstd::simd::vec<uint32_t, 8> b ) { return xstd::simd::cat( xstd::simd_cast<uint8_t>( a ), xstd::simd_cast<uint8_t>( b ) ); }
 
 	// Reduce both halves with one vector-to-scalar transfer, low maximum first.
 	//
-	FORCE_INLINE inline uint32_t max_pair_16( xvec<uint16_t, 8> left, xvec<uint16_t, 8> right ) {
+	FORCE_INLINE inline uint32_t max_pair_16( xstd::simd::vec<uint16_t, 8> left, xstd::simd::vec<uint16_t, 8> right ) {
 #if ARM64_TARGET
-		const auto pair_max  = vpmaxq_u16( xstd::bit_cast<uint16x8_t>( left._nat ), xstd::bit_cast<uint16x8_t>( right._nat ) );
+		const auto pair_max  = vpmaxq_u16( xstd::simd_to_native<uint16x8_t>( left ), xstd::simd_to_native<uint16x8_t>( right ) );
 		const auto quad_max  = vpmaxq_u16( pair_max, pair_max );
 		const auto octet_max = vpmaxq_u16( quad_max, quad_max );
 		return vgetq_lane_u32( vreinterpretq_u32_u16( octet_max ), 0 );
 #else
-		return uint32_t( vec::reduce_max( left ) ) | ( uint32_t( vec::reduce_max( right ) ) << 16 );
+		return uint32_t( xstd::simd::reduce_max( left ) ) | ( uint32_t( xstd::simd::reduce_max( right ) ) << 16 );
 #endif
 	}
-	FORCE_INLINE inline uint64_t max_pair_32( xvec<uint32_t, 8> a, xvec<uint32_t, 8> b ) {
+	FORCE_INLINE inline uint64_t max_pair_32( xstd::simd::vec<uint32_t, 8> a, xstd::simd::vec<uint32_t, 8> b ) {
 #if ARM64_TARGET
-		const auto pa = vpmaxq_u32( xstd::bit_cast<uint32x4_t>( a.slice<0, 4>()._nat ), xstd::bit_cast<uint32x4_t>( a.slice<4, 4>()._nat ) );
-		const auto pb = vpmaxq_u32( xstd::bit_cast<uint32x4_t>( b.slice<0, 4>()._nat ), xstd::bit_cast<uint32x4_t>( b.slice<4, 4>()._nat ) );
+		const auto pa = vpmaxq_u32( xstd::simd_to_native<uint32x4_t>( xstd::simd_slice<0, 4>( a ) ), xstd::simd_to_native<uint32x4_t>( xstd::simd_slice<4, 4>( a ) ) );
+		const auto pb = vpmaxq_u32( xstd::simd_to_native<uint32x4_t>( xstd::simd_slice<0, 4>( b ) ), xstd::simd_to_native<uint32x4_t>( xstd::simd_slice<4, 4>( b ) ) );
 		const auto q  = vpmaxq_u32( pa, pb );
 		return vgetq_lane_u64( vreinterpretq_u64_u32( vpmaxq_u32( q, q ) ), 0 );
 #else
-		return uint64_t( vec::reduce_max( a ) ) | ( uint64_t( vec::reduce_max( b ) ) << 32 );
+		return uint64_t( xstd::simd::reduce_max( a ) ) | ( uint64_t( xstd::simd::reduce_max( b ) ) << 32 );
 #endif
 	}
 
 	// Transfer both ASCII lane masks together, with the left half in the low bits.
 	//
-	FORCE_INLINE inline size_t ascii_pair_mask( xvec<uint16_t, 8> a, xvec<uint16_t, 8> b ) { return vec::cast<int8_t>( a <= 0x7f ).combine( vec::cast<int8_t>( b <= 0x7f ) ).mask(); }
+	FORCE_INLINE inline size_t ascii_pair_mask( xstd::simd::vec<uint16_t, 8> a, xstd::simd::vec<uint16_t, 8> b ) {
+		return xstd::simd::cat( xstd::simd::mask<uint8_t, 8>( a <= uint16_t( 0x7f ) ), xstd::simd::mask<uint8_t, 8>( b <= uint16_t( 0x7f ) ) ).to_ullong();
+	}
 
 	// Packs sixteen units of all widths, accepting only paired surrogates or
 	// replacing lone halves in lossy mode. A final high surrogate stays unread.
-	//
 	template<bool Lossy>
-	FORCE_INLINE inline std::optional<std::pair<size_t, size_t>> mixed_pairs( xvec<uint16_t, 8> v0, xvec<uint16_t, 8> v1, std::span<uint8_t> dst ) {
-		using V            = xvec<uint16_t, 8>;
+	FORCE_INLINE inline std::optional<std::pair<size_t, size_t>> mixed_pairs( xstd::simd::vec<uint16_t, 8> v0, xstd::simd::vec<uint16_t, 8> v1, std::span<uint8_t> dst ) {
+		using V            = xstd::simd::vec<uint16_t, 8>;
 		using prev_indices = std::integer_sequence<int, 7, 8, 9, 10, 11, 12, 13, 14>;
-		const auto prev0   = V::broadcast( 0 ).shuffle( v0, prev_indices{} );
-		const auto prev1   = v0.shuffle( v1, prev_indices{} );
-		const auto high    = []( V v ) { return ( v & 0xfc00 ) == 0xd800; };
-		const auto low     = []( V v ) { return ( v & 0xfc00 ) == 0xdc00; };
+		const auto prev0   = xstd::simd_shuffle( V{}, v0, prev_indices{} );
+		const auto prev1   = xstd::simd_shuffle( v0, v1, prev_indices{} );
+		const auto high    = []( V v ) { return ( v & uint16_t( 0xfc00 ) ) == uint16_t( 0xd800 ); };
+		const auto low     = []( V v ) { return ( v & uint16_t( 0xfc00 ) ) == uint16_t( 0xdc00 ); };
 		const size_t cut   = ( v1[ 7 ] & 0xfc00 ) == 0xd800;
 		if constexpr ( Lossy ) {
 			using next_indices = std::integer_sequence<int, 1, 2, 3, 4, 5, 6, 7, 8>;
-			const auto next0   = v0.shuffle( v1, next_indices{} );
+			const auto next0   = xstd::simd_shuffle( v0, v1, next_indices{} );
 			// The low sentinel keeps a final high in the two-byte scratch class.
-			const auto next1  = v1.shuffle( V::broadcast( 0xdc00 ), next_indices{} );
+			const auto next1  = xstd::simd_shuffle( v1, V{ static_cast<typename V::value_type>( 0xdc00 ) }, next_indices{} );
 			const auto repair = [ & ]( V v, V prev, V next ) {
-				const auto bad = ( low( v ) & ~high( prev ) ) | ( high( v ) & ~low( next ) );
-				return vec::select( bad, V::broadcast( 0xfffd ), v );
+				const auto bad = ( low( v ) & !high( prev ) ) | ( high( v ) & !low( next ) );
+				return xstd::simd::select( bad, V{ static_cast<typename V::value_type>( 0xfffd ) }, v );
 			};
 			v0 = repair( v0, prev0, next0 );
 			v1 = repair( v1, prev1, next1 );
-		} else if ( !( ( low( v0 ) ^ high( prev0 ) ) | ( low( v1 ) ^ high( prev1 ) ) ).is_zero() ) {
+		} else if ( !xstd::simd::none_of( ( ( low( v0 ) ^ high( prev0 ) ) | ( low( v1 ) ^ high( prev1 ) ) ) ) ) {
 			return std::nullopt;
 		}
 		const auto [ p0, n0, p1, n1 ] = kernel::pack_utf16_pairs( v0, prev0 );
@@ -84,7 +85,7 @@ namespace xstd::impl::utf::native {
 		while ( src.size() - i >= 16 && out.size() - o >= 52 ) {
 			const auto v0 = ld<uint16_t, 8>( src, i );
 			const auto v1 = ld<uint16_t, 8>( src, i + 8 );
-			if ( i != 0 && ( ( ( v0 & 0xf800 ) == 0xd800 ) | ( ( v1 & 0xf800 ) == 0xd800 ) ).is_zero() )
+			if ( i != 0 && xstd::simd::none_of( ( ( ( v0 & uint16_t( 0xf800 ) ) == uint16_t( 0xd800 ) ) | ( ( v1 & uint16_t( 0xf800 ) ) == uint16_t( 0xd800 ) ) ) ) )
 				break;
 			const auto [ read, written ] = *mixed_pairs<true>( v0, v1, out.subspan( o ) );
 			i += read;
@@ -147,13 +148,23 @@ namespace xstd::impl::utf::native {
 				o += 16;
 				// Try the wider probe only after two consecutive ASCII windows.
 				if ( ++ascii_run >= 2 ) {
-					while ( src.size() - i >= ASCII_WIDE && dst.size() - o >= ASCII_WIDE ) {
-						const auto wide = ld<uint16_t, ASCII_WIDE>( src, i );
-						if ( !( wide > 0x7f ).is_zero() )
-							break;
-						st( dst, o, vec::cast<uint8_t>( wide ) );
-						i += ASCII_WIDE;
-						o += ASCII_WIDE;
+#if ARM64_TARGET
+					if constexpr ( std::endian::native == std::endian::little ) {
+						while ( src.size() - i >= 64 && dst.size() - o >= 64 && neon::narrow_ascii64( src.data() + i, dst.data() + o ) ) {
+							i += 64;
+							o += 64;
+						}
+					} else
+#endif
+					{
+						while ( src.size() - i >= ASCII_WIDE && dst.size() - o >= ASCII_WIDE ) {
+							const auto wide = ld<uint16_t, ASCII_WIDE>( src, i );
+							if ( xstd::simd::reduce_max( wide ) > 0x7f )
+								break;
+							st( dst, o, xstd::simd_cast<uint8_t>( wide ) );
+							i += ASCII_WIDE;
+							o += ASCII_WIDE;
+						}
 					}
 				}
 				continue;
@@ -162,17 +173,17 @@ namespace xstd::impl::utf::native {
 			const uint32_t x0 = both & 0xffff, x1 = both >> 16;
 			if ( ( both & 0xf800'f800 ) == 0 ) {
 				if ( x0 <= 0x7f ) {
-					const auto [ b1, w1 ] = pack_utf16_1_2( v1, ( v1 <= 0x7f ).mask() );
-					st( dst, o, vec::cast<uint8_t>( v0 ) );
+					const auto [ b1, w1 ] = pack_utf16_1_2( v1, ( v1 <= uint16_t( 0x7f ) ).to_ullong() );
+					st( dst, o, xstd::simd_cast<uint8_t>( v0 ) );
 					st( dst, o + 8, b1 );
 					i += 16;
 					o += 8 + w1;
 					continue;
 				}
 				if ( x1 <= 0x7f ) {
-					const auto [ b0, w0 ] = pack_utf16_1_2( v0, ( v0 <= 0x7f ).mask() );
+					const auto [ b0, w0 ] = pack_utf16_1_2( v0, ( v0 <= uint16_t( 0x7f ) ).to_ullong() );
 					st( dst, o, b0 );
-					st( dst, o + w0, vec::cast<uint8_t>( v1 ) );
+					st( dst, o + w0, xstd::simd_cast<uint8_t>( v1 ) );
 					i += 16;
 					o += w0 + 8;
 					continue;
@@ -211,9 +222,9 @@ namespace xstd::impl::utf::native {
 				}
 				continue;
 			}
-			const bool has_surrogate = std::max( x0, x1 ) >= 0xd800 && !( ( ( v0 & 0xf800 ) == 0xd800 ) | ( ( v1 & 0xf800 ) == 0xd800 ) ).is_zero();
+			const bool has_surrogate = std::max( x0, x1 ) >= 0xd800 && !xstd::simd::none_of( ( ( ( v0 & uint16_t( 0xf800 ) ) == uint16_t( 0xd800 ) ) | ( ( v1 & uint16_t( 0xf800 ) ) == uint16_t( 0xd800 ) ) ) );
 			if ( !has_surrogate ) {
-				if ( vec::reduce_min( vec::min( v0, v1 ) ) >= 0x800 ) {
+				if ( xstd::simd::reduce_min( xstd::simd::min( v0, v1 ) ) >= 0x800 ) {
 					// The first fixed block converts this already-proven window.
 					while ( src.size() - i >= 16 && dst.size() - o >= 48 && kernel::utf16_3x16_to_utf8( src.data() + i, dst.data() + o ) ) {
 						i += 16;
@@ -223,7 +234,7 @@ namespace xstd::impl::utf::native {
 				}
 				if ( x0 <= 0x7f ) {
 					const auto [ lo, a, hi, b ] = pack_utf16_1_2_3( v1 );
-					st( dst, o, vec::cast<uint8_t>( v0 ) );
+					st( dst, o, xstd::simd_cast<uint8_t>( v0 ) );
 					st( dst, o + 8, lo );
 					st( dst, o + 8 + a, hi );
 					i += 16;
@@ -232,7 +243,7 @@ namespace xstd::impl::utf::native {
 				}
 				// Mixed window: encode only the low half and reclassify the rest.
 				if ( x0 <= 0x7ff ) {
-					const auto [ b0, w0 ] = pack_utf16_1_2( v0, ( v0 <= 0x7f ).mask() );
+					const auto [ b0, w0 ] = pack_utf16_1_2( v0, ( v0 <= uint16_t( 0x7f ) ).to_ullong() );
 					st( dst, o, b0 );
 					i += 8;
 					o += w0;
@@ -252,9 +263,9 @@ namespace xstd::impl::utf::native {
 				continue;
 			}
 			// Leave the surrogates at the start of the next window if the low half is clean.
-			if ( ( ( v0 & 0xf800 ) == 0xd800 ).is_zero() ) {
+			if ( xstd::simd::none_of( ( ( v0 & uint16_t( 0xf800 ) ) == uint16_t( 0xd800 ) ) ) ) {
 				if ( x0 <= 0x7ff ) {
-					const auto [ b0, w0 ] = pack_utf16_1_2( v0, ( v0 <= 0x7f ).mask() );
+					const auto [ b0, w0 ] = pack_utf16_1_2( v0, ( v0 <= uint16_t( 0x7f ) ).to_ullong() );
 					st( dst, o, b0 );
 					i += 8;
 					o += w0;
@@ -267,10 +278,10 @@ namespace xstd::impl::utf::native {
 				o += a + b;
 				continue;
 			}
-			const auto hi4 = v0.shuffle( v0, std::integer_sequence<int, 0, 2, 4, 6>{} );
-			const auto lo4 = v0.shuffle( v0, std::integer_sequence<int, 1, 3, 5, 7>{} );
-			if ( ( ( ( hi4 & 0xfc00 ) == 0xd800 ) & ( ( lo4 & 0xfc00 ) == 0xdc00 ) ).mask() == 0xf ) {
-				const auto cp = ( ( vec::cast<uint32_t>( hi4 ) - 0xd800 ) << 10 ) + ( vec::cast<uint32_t>( lo4 ) - 0xdc00 ) + 0x10000;
+			const auto hi4 = xstd::simd_shuffle( v0, v0, std::integer_sequence<int, 0, 2, 4, 6>{} );
+			const auto lo4 = xstd::simd_shuffle( v0, v0, std::integer_sequence<int, 1, 3, 5, 7>{} );
+			if ( ( ( ( hi4 & uint16_t( 0xfc00 ) ) == uint16_t( 0xd800 ) ) & ( ( lo4 & uint16_t( 0xfc00 ) ) == uint16_t( 0xdc00 ) ) ).to_ullong() == 0xf ) {
+				const auto cp = ( ( xstd::simd_cast<uint32_t>( hi4 ) - uint16_t( 0xd800 ) ) << 10 ) + ( xstd::simd_cast<uint32_t>( lo4 ) - uint16_t( 0xdc00 ) ) + uint32_t( 0x10000 );
 				st( dst, o, pack_4( cp ) );
 				i += 8;
 				o += 16;
@@ -323,9 +334,9 @@ namespace xstd::impl::utf::native {
 						o += 16;
 						while ( src.size() - i >= ASCII_WIDE && dst.size() - o >= ASCII_WIDE ) {
 							const auto wide = ld<uint32_t, ASCII_WIDE>( src, i );
-							if ( !( wide > 0x7f ).is_zero() )
+							if ( !xstd::simd::none_of( ( wide > uint32_t( 0x7f ) ) ) )
 								break;
-							st( dst, o, vec::cast<uint8_t>( wide ) );
+							st( dst, o, xstd::simd_cast<uint8_t>( wide ) );
 							i += ASCII_WIDE;
 							o += ASCII_WIDE;
 						}
@@ -336,26 +347,26 @@ namespace xstd::impl::utf::native {
 			const uint32_t x0 = uint32_t( both ), x1 = uint32_t( both >> 32 );
 			if constexpr ( Strict ) {
 				if ( std::max( x0, x1 ) >= 0xd800 ) {
-					const auto surrogate = []( xvec<uint32_t, 8> v ) { return ( v ^ 0xd800 ) < 0x800; };
-					if ( std::max( x0, x1 ) > 0x10ffff || !( surrogate( v0 ) | surrogate( v1 ) ).is_zero() )
+					const auto surrogate = []( xstd::simd::vec<uint32_t, 8> v ) { return ( v ^ uint32_t( 0xd800 ) ) < uint32_t( 0x800 ); };
+					if ( std::max( x0, x1 ) > 0x10ffff || !xstd::simd::none_of( ( surrogate( v0 ) | surrogate( v1 ) ) ) )
 						break;
 				}
 			}
 			if ( x0 <= 0x7f ) {
 				// Flush the ASCII low half without table work.
-				st( dst, o, vec::cast<uint8_t>( v0 ) );
+				st( dst, o, xstd::simd_cast<uint8_t>( v0 ) );
 				i += 8;
 				o += 8;
 				if ( x1 <= 0x7ff ) {
-					const auto n1         = vec::cast<uint16_t>( v1 );
-					const auto [ b1, w1 ] = pack_utf16_1_2( n1, ( n1 <= 0x7f ).mask() );
+					const auto n1         = xstd::simd_cast<uint16_t>( v1 );
+					const auto [ b1, w1 ] = pack_utf16_1_2( n1, ( n1 <= uint16_t( 0x7f ) ).to_ullong() );
 					st( dst, o, b1 );
 					i += 8;
 					o += w1;
 					continue;
 				}
 				if ( x1 <= 0xffff ) {
-					const auto [ lo, a, hi, b ] = pack_utf16_1_2_3( vec::cast<uint16_t>( v1 ) );
+					const auto [ lo, a, hi, b ] = pack_utf16_1_2_3( xstd::simd_cast<uint16_t>( v1 ) );
 					st( dst, o, lo );
 					st( dst, o + a, hi );
 					i += 8;
@@ -365,18 +376,18 @@ namespace xstd::impl::utf::native {
 				continue;
 			}
 			if ( x1 <= 0x7f && x0 <= 0x7ff ) {
-				const auto n0         = vec::cast<uint16_t>( v0 );
-				const auto [ b0, w0 ] = pack_utf16_1_2( n0, ( n0 <= 0x7f ).mask() );
+				const auto n0         = xstd::simd_cast<uint16_t>( v0 );
+				const auto [ b0, w0 ] = pack_utf16_1_2( n0, ( n0 <= uint16_t( 0x7f ) ).to_ullong() );
 				st( dst, o, b0 );
-				st( dst, o + w0, vec::cast<uint8_t>( v1 ) );
+				st( dst, o + w0, xstd::simd_cast<uint8_t>( v1 ) );
 				i += 16;
 				o += w0 + 8;
 				continue;
 			}
 			if ( ( both & 0xffff'f800'ffff'f800ull ) == 0 ) {
-				const auto n0 = vec::cast<uint16_t>( v0 );
-				const auto n1 = vec::cast<uint16_t>( v1 );
-				const auto m0 = ( n0 <= 0x7f ).mask(), m1 = ( n1 <= 0x7f ).mask();
+				const auto n0 = xstd::simd_cast<uint16_t>( v0 );
+				const auto n1 = xstd::simd_cast<uint16_t>( v1 );
+				const auto m0 = ( n0 <= uint16_t( 0x7f ) ).to_ullong(), m1 = ( n1 <= uint16_t( 0x7f ) ).to_ullong();
 				if ( ( m0 | m1 ) == 0 ) {
 					st( dst, o, pack_2( n0 ) );
 					st( dst, o + 16, pack_2( n1 ) );
@@ -397,22 +408,22 @@ namespace xstd::impl::utf::native {
 				continue;
 			}
 			if ( ( both & 0xffff'0000'ffff'0000ull ) == 0 ) {
-				if ( vec::reduce_min( vec::min( v0, v1 ) ) >= 0x800 ) {
+				if ( xstd::simd::reduce_min( xstd::simd::min( v0, v1 ) ) >= 0x800 ) {
 					while ( src.size() - i >= 16 && dst.size() - o >= 48 && kernel::utf32_3x16_to_utf8<Strict>( src.data() + i, dst.data() + o ) ) {
 						i += 16;
 						o += 48;
 					}
 					continue;
 				}
-				o += kernel::utf16_block_to_utf8( vec::cast<uint16_t>( v0 ), vec::cast<uint16_t>( v1 ), uint16_t( x0 ), uint16_t( x1 ), dst.data() + o );
+				o += kernel::utf16_block_to_utf8( xstd::simd_cast<uint16_t>( v0 ), xstd::simd_cast<uint16_t>( v1 ), uint16_t( x0 ), uint16_t( x1 ), dst.data() + o );
 				i += 16;
 				continue;
 			}
-			if ( std::max( x0, x1 ) <= 0x10ffff && vec::reduce_min( vec::min( v0, v1 ) ) >= 0x10000 ) {
-				st( dst, o, pack_4( v0.slice<0, 4>() ) );
-				st( dst, o + 16, pack_4( v0.slice<4, 4>() ) );
-				st( dst, o + 32, pack_4( v1.slice<0, 4>() ) );
-				st( dst, o + 48, pack_4( v1.slice<4, 4>() ) );
+			if ( std::max( x0, x1 ) <= 0x10ffff && xstd::simd::reduce_min( xstd::simd::min( v0, v1 ) ) >= 0x10000 ) {
+				st( dst, o, pack_4( xstd::simd_slice<0, 4>( v0 ) ) );
+				st( dst, o + 16, pack_4( xstd::simd_slice<4, 4>( v0 ) ) );
+				st( dst, o + 32, pack_4( xstd::simd_slice<0, 4>( v1 ) ) );
+				st( dst, o + 48, pack_4( xstd::simd_slice<4, 4>( v1 ) ) );
 				i += 16;
 				o += 64;
 				while ( src.size() - i >= 16 && dst.size() - o >= 64 && kernel::utf32_4x16_to_utf8( src.data() + i, dst.data() + o ) ) {
@@ -424,8 +435,8 @@ namespace xstd::impl::utf::native {
 			// Widths cross the BMP boundary. Take the low half through the width
 			// table, or one permissive scalar step if a lane exceeds U+10FFFF.
 			if ( x0 <= 0x10ffff ) {
-				const auto [ lo, lo_n ] = pack_utf8_1_2_3_4( v0.slice<0, 4>() );
-				const auto [ hi, hi_n ] = pack_utf8_1_2_3_4( v0.slice<4, 4>() );
+				const auto [ lo, lo_n ] = pack_utf8_1_2_3_4( xstd::simd_slice<0, 4>( v0 ) );
+				const auto [ hi, hi_n ] = pack_utf8_1_2_3_4( xstd::simd_slice<4, 4>( v0 ) );
 				st( dst, o, lo );
 				st( dst, o + lo_n, hi );
 				i += 8;
