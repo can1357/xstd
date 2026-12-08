@@ -433,7 +433,7 @@ namespace xstd {
 		// Break the program.
 		//
 	#if DEBUG_BUILD
-		debugbreak();
+		xstd::breakpoint();
 		unreachable();
 	#else
 		exit( -1 );

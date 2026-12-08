@@ -29,7 +29,7 @@ namespace std {
 #else
 	#define XSTDC_UNHANDLED_RETHROW                                                                                                                                                                                                            \
 		void unhandled_exception() {                                                                                                                                                                                                           \
-			debugbreak();                                                                                                                                                                                                                      \
+			::xstd::breakpoint();                                                                                                                                                                                                              \
 			std::rethrow_exception( std::current_exception() );                                                                                                                                                                                \
 		}
 #endif

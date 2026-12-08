@@ -36,6 +36,7 @@
 #include <tuple>
 #include <numeric>
 #include <bit>
+#include <version>
 
 // [[Configuration]]
 // XSTD_ESTR: Easy to override macro to control any error strings emitted into binary, must return a C string.
@@ -375,14 +376,128 @@ namespace xstd {
 	FORCE_INLINE static constexpr bool const_condition( bool value ) noexcept { return is_consteval( value ) && value; }
 };
 
-// Define assume() / unreachable() / debugbreak() / fastfail(x).
+// libstdc++ provides <debugging> in libstdc++exp, not the default library. Windows is excluded from
+// it entirely: std::breakpoint_if_debugging calls IsDebuggerPresent, so both it and is_debugger_present
+// read the PEB flag directly instead.
+//
+#if !WINDOWS_TARGET && defined( __cpp_lib_debugging ) && !USING_GNU_STL && USER_TARGET && !defined( __CUDACC__ )
+	#include <debugging>
+
+namespace xstd {
+	using std::breakpoint;
+	using std::breakpoint_if_debugging;
+	using std::is_debugger_present;
+}
+#else
+	#if USER_TARGET && OSX_TARGET
+		#include <sys/sysctl.h>
+		#include <unistd.h>
+	#elif USER_TARGET && defined( __linux__ )
+		#include <cstdio>
+		#include <cstring>
+	#endif
+
+namespace xstd {
+	// Break execution using the platform's debug trap.
+	//
+	#if defined( __CUDACC__ )
+	__host__ __device__
+	#endif
+		FORCE_INLINE inline void breakpoint() noexcept {
+	#if defined( __CUDA_ARCH__ )
+		__trap();
+	#elif MS_COMPILER
+		__debugbreak();
+	#elif __has_builtin( __builtin_debugtrap )
+		__builtin_debugtrap();
+	#elif __has_builtin( __builtin_trap )
+		__builtin_trap();
+	#else
+		*( volatile int* ) 0 = 0;
+	#endif
+	}
+
+	#if USER_TARGET && !WINDOWS_TARGET
+	namespace impl {
+		// Asks the OS whether a tracer is attached; costs a syscall on macOS and a /proc read on Linux.
+		//
+		COLD inline bool query_debugger_present() noexcept {
+		#if OSX_TARGET
+			int mib[] = { CTL_KERN, KERN_PROC, KERN_PROC_PID, ::getpid() };
+			kinfo_proc process;
+			size_t size = sizeof( process );
+			return ::sysctl( mib, sizeof( mib ) / sizeof( mib[ 0 ] ), &process, &size, nullptr, 0 ) == 0 && size == sizeof( process ) && ( process.kp_proc.p_flag & P_TRACED ) != 0;
+		#elif defined( __linux__ )
+			auto* status = std::fopen( "/proc/self/status", "re" );
+			if ( !status )
+				return false;
+
+			constexpr char field[] = "TracerPid:";
+			bool traced            = false;
+			char line[ 64 ];
+			while ( std::fgets( line, sizeof( line ), status ) ) {
+				if ( std::strncmp( line, field, sizeof( field ) - 1 ) == 0 ) {
+					traced = std::strtol( line + sizeof( field ) - 1, nullptr, 10 ) != 0;
+					break;
+				}
+			}
+			std::fclose( status );
+			return traced;
+		#else
+			return false;
+		#endif
+		}
+	};
+	#endif
+
+	// Query whether this process is being debugged. On Windows the PEB.BeingDebugged flag is read
+	// directly, avoiding the kernel32 round-trip of IsDebuggerPresent and the hook surface it exposes;
+	// elsewhere the OS is asked once per process, so a debugger attached after the first call goes
+	// unnoticed.
+	//
+	FORCE_INLINE inline bool is_debugger_present() noexcept {
+	#if KERNEL_TARGET
+		return false;
+	#elif WINDOWS_TARGET
+		// PEB.BeingDebugged at [[TEB + 0x60] + 0x02]; the loads stay volatile so a debugger attaching
+		// after the first call is still observed.
+		#if AMD64_TARGET && HAS_MS_EXTENSIONS
+			auto* peb = reinterpret_cast<const volatile uint8_t*>( __readgsqword( 0x60 ) );
+		#elif AMD64_TARGET
+			uintptr_t teb;
+			asm volatile( "movq %%gs:0x60, %0" : "=r"( teb ) );
+			auto* peb = reinterpret_cast<const volatile uint8_t*>( teb );
+		#elif HAS_MS_EXTENSIONS  // ARM64 with the Microsoft toolchain.
+			auto* peb = reinterpret_cast<const volatile uint8_t*>( __readx18qword( 0x60 ) );
+		#else                    // ARM64 with a GNU-compatible toolchain.
+			uintptr_t teb;
+			asm volatile( "ldr %0, [x18, #0x60]" : "=r"( teb ) );
+			auto* peb = reinterpret_cast<const volatile uint8_t*>( teb );
+		#endif
+		return peb[ 0x02 ] != 0;
+	#else
+		static const bool present = impl::query_debugger_present();
+		return present;
+	#endif
+	}
+
+	// Break execution only when a debugger is present; on Windows this consults the PEB flag read above
+	// rather than the IsDebuggerPresent-based std::breakpoint_if_debugging.
+	//
+	FORCE_INLINE inline void breakpoint_if_debugging() noexcept {
+		if ( is_debugger_present() )
+			breakpoint();
+	}
+}
+#endif
+
+// Define assume() / unreachable() / fastfail(x).
 // CUDA reserves __trap for its device intrinsic in both compilation passes.
 //
 #if MS_COMPILER
 	#define assume( ... )     __assume( __VA_ARGS__ )
 	#define unreachable()     __assume( 0 )
 	#define unreachable_opt() unreachable()
-	#define debugbreak()      __debugbreak()
 FORCE_INLINE static void fastfail [[noreturn]]( int status ) {
 	__fastfail( status );
 	unreachable();
@@ -415,23 +530,12 @@ FORCE_INLINE static void __trap() { fastfail( -1 ); }
 			}
 	#endif
 
-	#if __has_builtin( __builtin_debugtrap )
-		#define debugbreak() __builtin_debugtrap()
-	#elif __has_builtin( __builtin_trap )
-		#define debugbreak() __builtin_trap()
-	#else
-		#define debugbreak()                                                                                                                                                                                                                   \
-			{                                                                                                                                                                                                                                  \
-				*( volatile int* ) 0 = 0;                                                                                                                                                                                                      \
-			}
-	#endif
-
 	#if !defined( __CUDACC__ )
 FORCE_INLINE static void __trap() {
 		#if __has_builtin( __builtin_trap )
 	__builtin_trap();
 		#else
-	debugbreak();
+	xstd::breakpoint();
 		#endif
 }
 	#endif
@@ -442,7 +546,7 @@ FORCE_INLINE static void fastfail [[noreturn]]( int status ) {
 	#elif __has_builtin( __builtin_trap )
 	__builtin_trap();
 	#else
-	debugbreak();
+	xstd::breakpoint();
 	#endif
 	unreachable();
 }
